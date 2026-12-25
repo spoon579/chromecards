@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.KeyEvent;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -74,6 +75,38 @@ public class MainActivity extends Activity {
         }
         handler.post(addressCheck);
         webView.loadUrl("http://127.0.0.1:" + port + "/tv");
+    }
+
+    /** The remote works the page's lobby and menu, so its buttons are handed over by name. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        String key = remoteKey(event.getKeyCode());
+        if (key == null || server == null) return super.dispatchKeyEvent(event);
+        boolean pressed = event.getAction() == KeyEvent.ACTION_DOWN;
+        boolean arrow = !key.equals("ok") && !key.equals("back");
+        // Arrows repeat while held; OK and Back only count once.
+        if (pressed && (arrow || event.getRepeatCount() == 0)) {
+            webView.evaluateJavascript("window.remote ? remote('" + key + "') : " + !key.equals("back"), used -> {
+                if (key.equals("back") && !"true".equals(used)) finish();
+            });
+        }
+        return true;
+    }
+
+    private static String remoteKey(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_LEFT: return "left";
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return "right";
+            case KeyEvent.KEYCODE_DPAD_UP: return "up";
+            case KeyEvent.KEYCODE_DPAD_DOWN: return "down";
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+            case KeyEvent.KEYCODE_BUTTON_A: return "ok";
+            case KeyEvent.KEYCODE_BACK:
+            case KeyEvent.KEYCODE_ESCAPE: return "back";
+            default: return null;
+        }
     }
 
     @Override

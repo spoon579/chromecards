@@ -416,6 +416,16 @@ final class Holdem extends Game {
     }
 
     @Override
+    String nextLabel() {
+        return phase.equals("done") && !over ? "Deal next hand" : "";
+    }
+
+    @Override
+    void proceed(long now) {
+        deal(now);
+    }
+
+    @Override
     void leave(int player, long now) {
         Seat s = seat(player);
         boolean wasTurn = turn() == player;

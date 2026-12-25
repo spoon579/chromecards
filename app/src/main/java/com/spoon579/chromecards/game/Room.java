@@ -8,7 +8,6 @@ import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.security.SecureRandom;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -31,6 +30,9 @@ public final class Room {
         Game game;
         /** True once the finished game's win has been added, so it only counts once. */
         boolean counted;
+        /** What the lobby is set to. Null in a table saved before the lobby moved to the TV. */
+        String choice;
+        java.util.HashMap<String, Integer> options;
     }
 
     private Saved s = new Saved();
@@ -193,24 +195,11 @@ public final class Room {
                 if (g == null || !g.seated().contains(p.id)) throw new Rejected("You're not in this game.");
                 g.act(p.id, in, now);
                 break;
-            case "start":
-                if (g != null && !g.over) throw new Rejected("A game is already going.");
-                start(in, now);
-                break;
-            case "end":
-                if (g != null && !g.over) {
-                    g.finish(g.leaders());
-                    settleWins(true);
-                }
-                break;
-            case "lobby":
-                if (g != null && g.over) s.game = null;
-                break;
             case "skip":
-                Player who = g == null ? null : player(g.turn());
-                if (who == null || who.id != Game.number(in, "who")) return;    // they've moved on
+                Player who = player(Game.number(in, "who"));
+                if (g == null || who == null || !g.waitingOn().contains(who.id)) return;    // they've moved on
                 if (who.online) throw new Rejected(who.name + " is back.");
-                g.autoPlay(now);
+                g.autoPlay(who.id, now);
                 break;
             case "leave":
                 remove(p, now);
@@ -222,7 +211,7 @@ public final class Room {
                 remove(other, now);
                 break;
             default:
-                throw new Rejected("That didn't come through properly. Try again.");
+                shared(type, in, now);
         }
         settleWins(false);
         changed();
@@ -235,53 +224,78 @@ public final class Room {
         if (s.players.isEmpty()) s.game = null;
     }
 
-    private void start(Map<String, String> in, long now) {
+    /** The TV remote: everything a player can do that isn't a move of their own. */
+    synchronized void remote(Map<String, String> in, long now) {
+        shared(String.valueOf(in.get("type")), in, now);
+        settleWins(false);
+        changed();
+    }
+
+    private void shared(String type, Map<String, String> in, long now) {
+        Game g = s.game;
+        switch (type) {
+            case "choose":
+                if (g != null) return;
+                choose(in);
+                break;
+            case "start":
+                if (g != null && !g.over) throw new Rejected("A game is already going.");
+                start(now);
+                break;
+            case "next":
+                if (g != null && !g.nextLabel().isEmpty()) g.proceed(now);
+                break;
+            case "end":
+                if (g != null && !g.over) {
+                    g.finish(g.leaders());
+                    settleWins(true);
+                }
+                break;
+            case "lobby":
+                if (g != null && g.over) s.game = null;
+                break;
+            default:
+                throw new Rejected("That didn't come through properly. Try again.");
+        }
+    }
+
+    private Catalogue.Entry choice() {
+        Catalogue.Entry e = Catalogue.find(s.choice);
+        return e == null ? Catalogue.GAMES[0] : e;
+    }
+
+    private Map<String, Integer> options() {
+        if (s.options == null) s.options = new java.util.HashMap<>();
+        return s.options;
+    }
+
+    /** Picks a game, or changes one of the picked game's options. */
+    private void choose(Map<String, String> in) {
+        if (in.get("game") != null) {
+            if (Catalogue.find(in.get("game")) != null) s.choice = in.get("game");
+            return;
+        }
+        Catalogue.Entry e = choice();
+        for (Catalogue.Option o : e.options) {
+            int value = Game.number(in, "value");
+            if (o.key.equals(in.get("option")) && Catalogue.allowed(o, value)) options().put(e.key + "." + o.key, value);
+        }
+    }
+
+    private List<Integer> here() {
         List<Integer> ids = new ArrayList<>();
         for (Player p : s.players) if (p.online) ids.add(p.id);
-        if (ids.size() < 2 && !"blackjack".equals(in.get("game"))) {
-            throw new Rejected("You need at least two players.");
-        }
-        s.game = create(String.valueOf(in.get("game")), ids, in, now);
+        return ids;
+    }
+
+    private void start(long now) {
+        Catalogue.Entry e = choice();
+        List<Integer> ids = here();
+        String problem = e.problem(ids.size());
+        if (!problem.isEmpty()) throw new Rejected(e.name + ": " + problem.substring(0, 1).toLowerCase(java.util.Locale.ROOT)
+                + problem.substring(1) + ".");
+        s.game = Catalogue.create(e, ids, options(), random, now);
         s.counted = false;
-    }
-
-    private Game create(String key, List<Integer> ids, Map<String, String> in, long now) {
-        switch (key) {
-            case "holdem":
-                return new Holdem(ids, option(in, "chips", 1000, 500, 1000, 2000),
-                        option(in, "level", 10, 0, 5, 10), random, now);
-            case "gofish":
-                if (ids.size() > 8) throw new Rejected("Go Fish takes up to 8 players.");
-                return new GoFish(ids, random);
-            case "snap":
-                return new Snap(ids, random);
-            case "blackjack":
-                if (ids.size() > 7) throw new Rejected("Blackjack takes up to 7 players.");
-                return new Blackjack(ids, option(in, "chips", 1000, 500, 1000, 2000),
-                        option(in, "rounds", 10, 0, 10, 20), random);
-            case "fivehundred":
-                if (ids.size() != 3 && ids.size() != 4) throw new Rejected("500 needs 3 or 4 players.");
-                return new FiveHundred(partnered(ids, in), random);
-            default:
-                throw new Rejected("Choose a game first.");
-        }
-    }
-
-    /** Seats the first player opposite the partner chosen for them. */
-    private static List<Integer> partnered(List<Integer> ids, Map<String, String> in) {
-        if (ids.size() != 4 || in.get("partner") == null) return ids;
-        Integer partner = Game.number(in, "partner");
-        if (ids.indexOf(partner) < 1) return ids;
-        List<Integer> out = new ArrayList<>(ids);
-        out.remove(partner);
-        out.add(2, partner);
-        return out;
-    }
-
-    private static int option(Map<String, String> in, String key, int normal, Integer... allowed) {
-        if (in.get(key) == null) return normal;
-        int n = Game.number(in, key);
-        return Arrays.asList(allowed).contains(n) ? n : normal;
     }
 
     private void settleWins(boolean stoppedEarly) {
@@ -309,7 +323,10 @@ public final class Room {
         if (g != null) {
             game = g.publicView();
             game.put("key", g.key());
+            game.put("name", Catalogue.find(g.key()).name);
             game.put("turn", g.turn());
+            game.put("waiting", g.waitingOn());
+            game.put("next", g.nextLabel());
             game.put("message", g.message);
             game.put("over", g.over);
             game.put("abandoned", g.abandoned);
@@ -317,6 +334,7 @@ public final class Room {
             if (me != null && g.seated().contains(me.id)) mine = g.privateView(me.id);
         }
         return Json.write(Json.obj("rev", rev, "url", url, "pages", pages, "players", people, "game", game,
+                "lobby", g == null ? Catalogue.view(choice(), options(), here().size()) : null,
                 "me", me == null ? 0 : me.id, "mine", mine));
     }
 }

@@ -133,7 +133,7 @@ public final class Server {
                     if (n < 0) return;
                     got += n;
                 }
-                post(out, path, form(new String(body, StandardCharsets.UTF_8)));
+                post(out, path, form(new String(body, StandardCharsets.UTF_8)), c.getInetAddress().isLoopbackAddress());
             } else {
                 send(out, "400 Bad Request", "text/plain", new byte[0]);
             }
@@ -166,7 +166,7 @@ public final class Server {
         return out;
     }
 
-    private void post(OutputStream out, String path, Map<String, String> in) throws IOException {
+    private void post(OutputStream out, String path, Map<String, String> in, boolean local) throws IOException {
         long now = System.currentTimeMillis();
         String token = in.get("token");
         Map<String, Object> reply;
@@ -178,6 +178,12 @@ public final class Server {
                     break;
                 case "/act":
                     room.act(token, in, now);
+                    reply = Json.obj("ok", true);
+                    break;
+                case "/remote":
+                    // Only the TV screen itself, which runs on the same device.
+                    if (!local) throw new Rejected("Only the TV remote can do that.");
+                    room.remote(in, now);
                     reply = Json.obj("ok", true);
                     break;
                 case "/ping":

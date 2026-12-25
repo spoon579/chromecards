@@ -425,197 +425,376 @@ public class GamesTest {
         }
     }
 
-    // ---- 500 ----
+    // ---- Liar's Dice ----
 
-    private static FiveHundred contract(int players, String bid) {
-        FiveHundred g = new FiveHundred(ids(players), new Random(1));
-        int first = g.turn();
-        g.act(first, move("move", "bid", "bid", bid.equals("MI") ? "7S" : bid), 0);
-        while (g.phase.equals("bid")) {
-            if (bid.equals("MI") && g.contract.equals("7S")) g.act(g.turn(), move("move", "bid", "bid", "MI"), 0);
-            else g.act(g.turn(), move("move", "bid", "bid", "Pass"), 0);
+    private static LiarsDice dice(boolean wild, int[]... rolls) {
+        LiarsDice g = new LiarsDice(ids(rolls.length), wild, new Random(1));
+        for (int i = 0; i < rolls.length; i++) {
+            g.dice.get(i + 1).clear();
+            for (int d : rolls[i]) g.dice.get(i + 1).add(d);
         }
         return g;
     }
 
-    /** Gives the players these hands, starting from the contractor, and goes straight to play. */
-    private static void rig(FiveHundred g, String... hands) {
-        for (int i = 0; i < hands.length; i++) {
-            g.hands.set((g.contractor + i) % g.ids.size(), new ArrayList<>(HandRankTest.cards(hands[i])));
-        }
-        g.turn = g.contractor;
-        g.phase = "play";
+    private static void bid(LiarsDice g, int count, int face) {
+        g.act(g.turn(), move("move", "bid", "count", "" + count, "face", "" + face), 0);
     }
 
-    private static void playCard(FiveHundred g, String card) {
+    @Test
+    public void liarsDiceBiddingAndCalling() {
+        LiarsDice g = dice(true, new int[]{1, 4, 4}, new int[]{4, 5, 6}, new int[]{1, 2, 3});
+        rejects(() -> g.act(g.turn(), move("move", "liar"), 0));
+        rejects(() -> bid(g, 2, 1));                    // ones are wild, so they can't be bid
+        bid(g, 3, 4);
+        rejects(() -> bid(g, 3, 4));
+        rejects(() -> bid(g, 3, 3));
+        rejects(() -> bid(g, 10, 5));
+        bid(g, 5, 4);
+        assertFalse("dice stay hidden", Json.write(g.publicView()).contains("\"dice\":["));
+        int caller = g.turn();
+        g.act(caller, move("move", "liar"), 0);
+        assertEquals("three fours and two wild ones", 5, g.found);
+        assertEquals("the bid was good", caller, g.loser);
+        g.proceed(0);
+        assertEquals(2, g.dice.get(caller).size());
+        assertEquals("the loser starts", caller, g.turn());
+
+        LiarsDice plain = dice(false, new int[]{1, 4}, new int[]{4});
+        bid(plain, 3, 1);
+        int bluffer = plain.bidder;
+        plain.act(plain.turn(), move("move", "liar"), 0);
+        assertEquals(1, plain.found);
+        assertEquals(bluffer, plain.loser);
+    }
+
+    @Test
+    public void randomLiarsDiceGamesFinish() throws Exception {
+        for (int seed = 0; seed < 3000; seed++) {
+            Random r = new Random(seed);
+            LiarsDice g = new LiarsDice(ids(2 + r.nextInt(7)), seed % 2 == 0, new Random(seed));
+            for (int step = 0; !g.over; step++) {
+                assertTrue("game " + seed + " never ends", step < 5000);
+                if (step % 17 == 0) g = copy(g);
+                Json.write(g.publicView());
+                List<Integer> in = g.seated();
+                if (seed % 5 == 0 && r.nextInt(50) == 0) g.leave(in.get(r.nextInt(in.size())), 0);
+                else if (!g.nextLabel().isEmpty()) g.proceed(0);
+                else {
+                    assertFalse(g.dice.get(g.turn()).isEmpty());
+                    if (g.count > 0 && r.nextInt(6) == 0) g.act(g.turn(), move("move", "liar"), 0);
+                    else g.autoPlay(0);
+                }
+            }
+            assertEquals(1, g.winners.size());
+        }
+    }
+
+    // ---- Word Spies ----
+
+    private static int find(WordSpies g, int kind) {
+        for (int i = 0; i < WordSpies.SIZE; i++) if (g.kinds[i] == kind && !g.shown[i]) return i;
+        throw new AssertionError();
+    }
+
+    private static int guesser(WordSpies g) {
+        for (int id : g.teams.keySet()) if (g.teams.get(id) == g.side && g.givers[g.side] != id) return id;
+        throw new AssertionError();
+    }
+
+    private static void guess(WordSpies g, int kind) {
+        g.act(guesser(g), move("move", "guess", "word", "" + find(g, kind)), 0);
+    }
+
+    private static void clue(WordSpies g, int n) {
+        g.act(g.givers[g.side], move("move", "clue", "word", "zzz", "number", "" + n), 0);
+    }
+
+    @Test
+    public void wordSpiesTurnsAndGuesses() {
+        WordSpies g = new WordSpies(ids(6), new Random(1));
+        g.proceed(0);
+        int first = g.side;
+        assertEquals(9, g.remaining(first));
+        assertEquals(8, g.remaining(1 - first));
+        rejects(() -> g.act(guesser(g), move("move", "clue", "word", "zzz", "number", "1"), 0));
+        rejects(() -> g.act(g.givers[first], move("move", "clue", "word", "two words", "number", "1"), 0));
+        rejects(() -> g.act(g.givers[first], move("move", "clue", "word", g.words[0] + "s", "number", "1"), 0));
+        clue(g, 1);
+        rejects(() -> g.act(guesser(g), move("move", "stop"), 0));
+        rejects(() -> g.act(g.givers[first], move("move", "guess", "word", "0"), 0));
+        guess(g, first);
+        assertEquals("one extra guess", first, g.side);
+        guess(g, first);
+        assertEquals(1 - first, g.side);
+        clue(g, 3);
+        guess(g, WordSpies.NOBODY);
+        assertEquals("a miss ends the turn", first, g.side);
+        clue(g, 2);
+        guess(g, 1 - first);
+        assertEquals(7, g.remaining(1 - first));
+        clue(g, 2);
+        guess(g, WordSpies.TRAP);
+        assertTrue(g.over);
+        assertEquals("the trap hands the other team the win", first, (int) g.teams.get(g.winners.get(0)));
+        assertEquals(3, g.winners.size());
+    }
+
+    @Test
+    public void wordSpiesKeyIsOnlyForClueGivers() {
+        WordSpies g = new WordSpies(ids(4), new Random(2));
+        g.proceed(0);
+        for (Object o : (List<?>) g.publicView().get("grid")) assertEquals(-1, ((Map<?, ?>) o).get("kind"));
+        for (int id : g.seated()) {
+            assertEquals(id == g.givers[0] || id == g.givers[1] ? 25 : 0, ((List<?>) g.privateView(id).get("key")).size());
+        }
+        WordSpies s = new WordSpies(ids(4), new Random(2));
+        assertFalse(s.nextLabel().isEmpty());
+        s.act(s.givers[0], move("move", "team", "team", "1"), 0);
+        assertTrue("a team without a clue-giver can't start", s.nextLabel().isEmpty());
+        s.act(guesserOf(s, 1), move("move", "team", "team", "0", "giver", "1"), 0);
+        assertFalse(s.nextLabel().isEmpty());
+    }
+
+    private static int guesserOf(WordSpies g, int team) {
+        for (int id : g.teams.keySet()) if (g.teams.get(id) == team && g.givers[team] != id) return id;
+        throw new AssertionError();
+    }
+
+    @Test
+    public void randomWordSpiesGamesFinish() throws Exception {
+        for (int seed = 0; seed < 2000; seed++) {
+            Random r = new Random(seed);
+            WordSpies g = new WordSpies(ids(4 + r.nextInt(7)), new Random(seed));
+            g.proceed(0);
+            for (int step = 0; !g.over; step++) {
+                assertTrue("game " + seed + " never ends", step < 500);
+                if (step % 5 == 0) g = copy(g);
+                Json.write(g.publicView());
+                List<Integer> in = g.seated();
+                if (seed % 4 == 0 && r.nextInt(30) == 0) g.leave(in.get(r.nextInt(in.size())), 0);
+                else if (g.phase.equals("clue")) clue(g, r.nextInt(11));
+                else {
+                    int at = r.nextInt(25);
+                    if (!g.shown[at]) g.act(guesser(g), move("move", "guess", "word", "" + at), 0);
+                }
+            }
+            assertTrue(g.abandoned || g.winners.size() > 1);
+        }
+        assertEquals("no repeats", Words.ALL.size(), new java.util.HashSet<>(Words.ALL).size());
+    }
+
+    // ---- Crazy Eights ----
+
+    private static CrazyEights eights(int target, String top, String... hands) {
+        CrazyEights g = new CrazyEights(ids(hands.length), true, target, new Random(1));
+        for (int i = 0; i < hands.length; i++) g.hands.put(i + 1, new ArrayList<>(HandRankTest.cards(hands[i])));
+        g.pile.clear();
+        g.pile.add(Cards.parse(top));
+        g.suit = Cards.suit(g.pile.get(0));
+        g.turn = 0;
+        return g;
+    }
+
+    private static void play8(CrazyEights g, String card, String suit) {
+        g.act(g.turn(), move("move", "play", "card", card, "suit", suit), 0);
+    }
+
+    @Test
+    public void crazyEightsMatchingAndActions() {
+        CrazyEights g = eights(100, "5H", "5S 8C 9D 2S", "TS QD 3C 4C", "KD 7C 6H");
+        rejects(() -> play8(g, "9D", null));
+        play8(g, "5S", null);
+        assertEquals(2, g.turn());
+        play8(g, "TS", null);
+        rejects(() -> play8(g, "KD", null));
+        g.act(3, move("move", "draw"), 0);
+        if (g.turn() == 3) g.act(3, move("move", "keep"), 0);
+        assertEquals(1, g.turn());
+        rejects(() -> play8(g, "8C", null));                  // an eight needs a suit
+        play8(g, "8C", "D");
+        rejects(() -> play8(g, "3C", null));                  // clubs, but diamonds were called
+        play8(g, "QD", null);                                 // skips player 3
+        assertEquals(1, g.turn());
+
+        CrazyEights two = eights(100, "5S", "2S 9D", "3C", "KD");
+        play8(two, "2S", null);
+        assertEquals("picks up two", 3, two.hands.get(2).size());
+        assertEquals("and misses a turn", 3, two.turn());
+
+        CrazyEights ace = eights(100, "5S", "AS 9D", "3C", "KD");
+        play8(ace, "AS", null);
+        assertEquals("play turns around", 3, ace.turn());
+    }
+
+    @Test
+    public void crazyEightsScoring() {
+        CrazyEights g = eights(200, "5S", "9S", "8C KD AC", "7H");
+        play8(g, "9S", null);
+        assertEquals(68, (int) g.scores.get(1));
+        assertFalse(g.over);
+        assertEquals("Deal next round", g.nextLabel());
+        CrazyEights once = eights(0, "5S", "9S", "8C", "7H");
+        play8(once, "9S", null);
+        assertEquals(Arrays.asList(1), once.winners);
+    }
+
+    @Test
+    public void randomCrazyEightsGamesFinish() throws Exception {
+        for (int seed = 0; seed < 3000; seed++) {
+            Random r = new Random(seed);
+            int n = 2 + r.nextInt(7), deck = n > 5 ? 104 : 52;
+            CrazyEights g = new CrazyEights(ids(n), seed % 3 != 0, seed % 2 * 100, new Random(seed));
+            for (int step = 0; !g.over; step++) {
+                assertTrue("game " + seed + " never ends", step < 20000);
+                if (step % 29 == 0) g = copy(g);
+                int all = g.stock.size() + g.pile.size();
+                for (List<Integer> h : g.hands.values()) all += h.size();
+                assertTrue(all == deck || all == 52);
+                Json.write(g.publicView());
+                List<Integer> in = g.seated();
+                if (seed % 5 == 0 && r.nextInt(80) == 0) g.leave(in.get(r.nextInt(in.size())), 0);
+                else if (!g.nextLabel().isEmpty()) g.proceed(0);
+                else if (g.drew < 0 && r.nextInt(5) == 0 && g.stock.size() > 0) g.act(g.turn(), move("move", "draw"), 0);
+                else g.autoPlay(0);
+            }
+            assertEquals(1, g.winners.size());
+        }
+    }
+
+    // ---- Hearts ----
+
+    /** Hands from player 1, who leads. Mid-hand unless the first trick is being tested. */
+    private static Hearts hearts(boolean firstTrick, String... hands) throws Exception {
+        Hearts g = new Hearts(ids(hands.length), 100, new Random(1));
+        for (int i = 0; i < hands.length; i++) g.hands.set(i, new ArrayList<>(HandRankTest.cards(hands[i])));
+        g.phase = "play";
+        g.turn = 0;
+        java.lang.reflect.Field f = Hearts.class.getDeclaredField("tricksPlayed");
+        f.setAccessible(true);
+        f.set(g, firstTrick ? 0 : 5);
+        return g;
+    }
+
+    private static void lay(Hearts g, String card) {
         g.act(g.turn(), move("move", "play", "card", card), 0);
     }
 
     @Test
-    public void bidValuesAndOrder() {
-        assertEquals(40, FiveHundred.value("6S"));
-        assertEquals(120, FiveHundred.value("6N"));
-        assertEquals(200, FiveHundred.value("7H"));
-        assertEquals(260, FiveHundred.value("8C"));
-        assertEquals(520, FiveHundred.value("10N"));
-        FiveHundred g = new FiveHundred(ids(4), new Random(1));
-        rejects(() -> g.act(g.turn(), move("move", "bid", "bid", "MI"), 0));
-        g.act(g.turn(), move("move", "bid", "bid", "6H"), 0);
-        rejects(() -> g.act(g.turn(), move("move", "bid", "bid", "6D"), 0));
-        rejects(() -> g.act(g.turn(), move("move", "bid", "bid", "MI"), 0));
-        g.act(g.turn(), move("move", "bid", "bid", "7S"), 0);
-        g.act(g.turn(), move("move", "bid", "bid", "MI"), 0);
-        rejects(() -> g.act(g.turn(), move("move", "bid", "bid", "7N"), 0));
-        g.act(g.turn(), move("move", "bid", "bid", "8S"), 0);
-        rejects(() -> g.act(g.turn(), move("move", "bid", "bid", "MI"), 0));
-    }
-
-    @Test
-    public void everyonePassingDealsAgain() {
-        FiveHundred g = new FiveHundred(ids(4), new Random(1));
-        int d = g.dealer;
-        for (int i = 0; i < 4; i++) g.act(g.turn(), move("move", "bid", "bid", "Pass"), 0);
-        assertEquals("bid", g.phase);
-        assertEquals((d + 1) % 4, g.dealer);
-        assertEquals(2, g.hand);
-    }
-
-    @Test
-    public void bowersRankAboveTheAce() {
-        FiveHundred g = contract(4, "7H");
-        String[] order = {"XX", "JH", "JD", "AH", "KH", "QH", "TH", "4H"};
-        for (int i = 1; i < order.length; i++) {
-            assertTrue(order[i], g.power(Cards.parse(order[i - 1]), 2) > g.power(Cards.parse(order[i]), 2));
-        }
-        assertTrue(g.power(Cards.parse("4H"), 3) > g.power(Cards.parse("AS"), 3));
-        // The left bower is a heart now, so it needn't follow diamonds and must follow hearts.
-        rig(g, "AD 5H", "JD 6D", "KD 6H", "QD 7H");
-        playCard(g, "AD");
-        assertEquals("[6D]", Cards.codes(g.legal(g.turn)).toString());
-        rejects(() -> playCard(g, "JD"));
-        playCard(g, "6D");
-        playCard(g, "KD");
-        playCard(g, "QD");
+    public void heartsLeadingAndFollowing() throws Exception {
+        Hearts g = hearts(true, "2C 9H AS", "QS 3H 4D", "KC 5H 5D");
+        rejects(() -> lay(g, "AS"));                            // the lowest club starts
+        lay(g, "2C");
+        rejects(() -> lay(g, "QS"));                            // no points on the first trick
+        lay(g, "4D");
+        lay(g, "KC");
         g.tick(Long.MAX_VALUE);
-        assertEquals(1, g.tricks[g.contractor]);
-        playCard(g, "5H");
-        assertEquals("[JD]", Cards.codes(g.legal(g.turn)).toString());
-    }
-
-    @Test
-    public void jokerWithoutTrumps() {
-        FiveHundred g = contract(4, "7N");
-        rig(g, "AD 5H", "XX 6D", "XX 6H", "QD 7H");
-        playCard(g, "AD");
-        rejects(() -> playCard(g, "XX"));                       // still has a diamond
-        playCard(g, "6D");
-        assertEquals("may be kept back", 2, g.legal(g.turn).size());
-        playCard(g, "XX");
-        playCard(g, "QD");
-        assertEquals("joker wins", 1, g.tricks[(g.contractor + 2) % 4]);
-
-        FiveHundred l = contract(4, "7N");
-        rig(l, "XX 5H", "AS 6D", "KS 6H", "QD 7H");
-        rejects(() -> playCard(l, "XX"));                       // must name a suit
-        l.act(l.turn(), move("move", "play", "card", "XX", "suit", "S"), 0);
-        assertEquals("[AS]", Cards.codes(l.legal(l.turn)).toString());
-    }
-
-    @Test
-    public void misereSitsPartnerOutAndStopsAtTheFirstTrickWon() {
-        FiveHundred g = contract(4, "MI");
-        rig(g, "4D 5H", "6D KH", "7D 7H", "8D XX");
-        int c = g.contractor;
-        playCard(g, "4D");
-        playCard(g, "6D");
-        assertEquals("partner is skipped", g.ids.get((c + 3) % 4).intValue(), g.turn());
-        playCard(g, "8D");
+        assertEquals(3, g.turn());
+        rejects(() -> lay(g, "5H"));                            // hearts not broken
+        lay(g, "5D");
+        lay(g, "9H");
+        lay(g, "QS");
+        assertTrue(g.broken);
         g.tick(Long.MAX_VALUE);
+        assertEquals(14, g.points[2]);
+        lay(g, "5H");
+        rejects(() -> lay(g, "9H"));
+        lay(g, "AS");
+        lay(g, "3H");
+        g.tick(Long.MAX_VALUE);
+        assertEquals("done", g.phase);
+        assertEquals(16, g.scores[2]);
+    }
+
+    @Test
+    public void shootingTheMoon() throws Exception {
+        Hearts g = hearts(false, "AH", "3H", "4H");
+        g.broken = true;
+        g.points[0] = 23;
+        lay(g, "AH");
+        lay(g, "3H");
+        lay(g, "4H");
+        g.tick(Long.MAX_VALUE);
+        assertEquals(0, g.scores[0]);
+        assertEquals(26, g.scores[1]);
+        assertEquals(26, g.scores[2]);
+    }
+
+    @Test
+    public void passingCards() {
+        Hearts g = new Hearts(ids(4), 100, new Random(1));
+        assertEquals("pass", g.phase);
+        List<String> mine = Cards.codes(g.hands.get(0).subList(0, 3));
+        assertEquals(4, g.waitingOn().size());
+        g.act(1, move("move", "pass", "cards", String.join(",", mine)), 0);
+        rejects(() -> g.act(1, move("move", "pass", "cards", String.join(",", mine)), 0));
+        assertEquals(Arrays.asList(2, 3, 4), g.waitingOn());
+        for (int i = 2; i <= 4; i++) g.autoPlay(i, 0);
         assertEquals("play", g.phase);
-        g.act(g.turn(), move("move", "play", "card", "XX", "suit", "H"), 0);
-        playCard(g, "5H");
-        playCard(g, "KH");
-        g.tick(Long.MAX_VALUE);
-        assertEquals("nothing left to lose", 0, g.tricks[c]);
-
-        FiveHundred lost = contract(4, "MI");
-        rig(lost, "AD 5H", "6D KH", "7D 7H", "8D TH");
-        playCard(lost, "AD");
-        playCard(lost, "6D");
-        playCard(lost, "8D");
-        lost.tick(Long.MAX_VALUE);
-        assertEquals("done", lost.phase);
-        assertEquals(-250, lost.scores[lost.team(lost.contractor)]);
-        assertEquals("nothing for the others", 0, lost.scores[1 - lost.team(lost.contractor)]);
+        assertTrue(Cards.codes(g.hands.get(1)).containsAll(mine));
+        assertTrue(g.hands.get(g.turn).contains(Cards.parse("2C")));
     }
 
     @Test
-    public void scoringContracts() {
-        FiveHundred g = contract(3, "7H");
-        for (int i = 0; i < 400 && !g.phase.equals("done"); i++) {
-            if (g.turn() != 0) g.autoPlay(0);
-            else g.tick(Long.MAX_VALUE);
-        }
-        int took = g.tricks[g.contractor];
-        for (int i = 0; i < 3; i++) {
-            int want = i == g.contractor ? (took == 10 ? 250 : took >= 7 ? 200 : -200) : 10 * g.tricks[i];
-            assertEquals(want, g.scores[i]);
-        }
-    }
-
-    @Test
-    public void random500GamesFinish() throws Exception {
-        int misere = 0, open = 0, won = 0;
-        for (int seed = 0; seed < 3000; seed++) {
+    public void randomHeartsGamesFinish() throws Exception {
+        for (int seed = 0; seed < 1500; seed++) {
             Random r = new Random(seed);
-            int n = 3 + seed % 2;
-            FiveHundred g = new FiveHundred(ids(n), new Random(seed));
+            int n = 3 + seed % 3;
+            Hearts g = new Hearts(ids(n), 100, new Random(seed));
             long now = 0;
             for (int step = 0; !g.over; step++) {
-                assertTrue("game " + seed + " never ends", step < 60000);
+                assertTrue("game " + seed + " never ends", step < 20000);
                 now += 5000;
-                if (step % 53 == 0) g = copy(g);
-                int all = g.kitty.size() + g.trickCards.size();
-                for (List<Integer> h : g.hands) all += h.size();
-                if (g.phase.equals("bid") || g.phase.equals("kitty")) assertEquals(n == 4 ? 43 : 33, all);
+                if (step % 41 == 0) g = copy(g);
                 Json.write(g.publicView());
-                if (g.phase.equals("done")) {
-                    int t = 0;
-                    for (int x : g.tricks) t += x;
-                    if (!g.contract.endsWith("M") && !g.contract.equals("MI")) assertEquals(10, t);
-                    if (g.contract.equals("MI")) misere++;
-                    if (g.contract.equals("OM")) open++;
-                    g.act(1, move("move", "deal"), now);
-                } else if (g.turn() == 0) {
-                    assertTrue(g.tick(now));
-                } else if (g.phase.equals("bid") && r.nextInt(3) == 0) {
-                    List<?> can = (List<?>) g.privateView(g.turn()).get("bids");
-                    if (can.isEmpty()) g.autoPlay(now);
-                    else g.act(g.turn(), move("move", "bid", "bid", "" + can.get(Math.min(can.size() - 1, r.nextInt(8)))), now);
-                } else if (g.phase.equals("play") && r.nextBoolean()) {
-                    Map<String, Object> v = g.privateView(g.turn());
-                    List<?> can = (List<?>) v.get("legal"), names = (List<?>) v.get("nameSuit");
-                    assertFalse(can.isEmpty());
-                    g.act(g.turn(), move("move", "play", "card", "" + can.get(r.nextInt(can.size())),
-                            "suit", names.isEmpty() ? "" : "" + names.get(r.nextInt(names.size()))), now);
-                } else {
-                    g.autoPlay(now);
-                }
+                if (g.phase.equals("pass")) g.autoPlay(now);
+                else if (g.phase.equals("done")) {
+                    int sum = 0;
+                    for (int p : g.points) sum += p;
+                    assertTrue(sum == 26 || sum == 26 * (n - 1));
+                    g.proceed(now);
+                } else if (g.turn() != 0) {
+                    List<?> can = (List<?>) g.privateView(g.turn()).get("legal");
+                    lay(g, "" + can.get(r.nextInt(can.size())));
+                } else assertTrue(g.tick(now));
             }
-            if (!g.winners.isEmpty()) won++;
+            assertFalse(g.winners.isEmpty());
         }
-        assertEquals(3000, won);
-        assertTrue(misere > 20 && open > 5);
     }
 
+    // ---- The lobby ----
+
     @Test
-    public void leaving500StopsItWithoutAWinner() {
+    public void lobbyChoicesAreSharedAndStartEveryGame() {
         Room room = new Room(null);
         List<String> t = new ArrayList<>();
         for (String n : new String[]{"A", "B", "C", "D"}) t.add(room.join(n, 0));
-        room.act(t.get(0), move("type", "start", "game", "fivehundred", "partner", "2"), 0);
-        assertTrue(room.view(null).contains("\"seats\":[{\"id\":1,\"team\":0"));
-        assertTrue(room.view(null).contains("{\"id\":2,\"team\":0"));
+        room.remote(move("type", "choose", "game", "eights"), 0);
+        room.act(t.get(1), move("type", "choose", "option", "target", "value", "200"), 0);
+        room.remote(move("type", "choose", "option", "target", "value", "123"), 0);        // not on offer
+        assertTrue(room.view(null).contains("\"choice\":\"eights\""));
+        assertTrue(room.view(null).contains("\"label\":\"Play to\",\"value\":200"));
+        for (Catalogue.Entry e : Catalogue.GAMES) {
+            room.remote(move("type", "choose", "game", e.key), 0);
+            room.remote(move("type", "start"), 0);
+            assertTrue(room.view(t.get(0)).contains("\"key\":\"" + e.key + "\""));
+            assertFalse(room.view(t.get(0)).contains("\"mine\":null"));
+            rejects(() -> room.remote(move("type", "start"), 0));
+            room.remote(move("type", "end"), 0);
+            room.remote(move("type", "lobby"), 0);
+        }
+        rejects(() -> room.remote(move("type", "leave"), 0));
+        room.act(t.get(3), move("type", "leave"), 0);
+        room.remote(move("type", "choose", "game", "wordspies"), 0);
+        rejects(() -> room.remote(move("type", "start"), 0));
+    }
+
+    @Test
+    public void leavingHeartsStopsItWithoutAWinner() {
+        Room room = new Room(null);
+        List<String> t = new ArrayList<>();
+        for (String n : new String[]{"A", "B", "C", "D"}) t.add(room.join(n, 0));
+        room.remote(move("type", "choose", "game", "hearts"), 0);
+        room.act(t.get(0), move("type", "start"), 0);
         room.act(t.get(3), move("type", "leave"), 0);
         assertTrue(room.view(t.get(0)).contains("\"abandoned\":true"));
         assertFalse(room.view(null).contains("\"wins\":1"));
@@ -630,9 +809,10 @@ public class GamesTest {
         Room room = new Room(f);
         String a = room.join("  Ann ", 0), b = room.join("Bob", 0);
         rejects(() -> room.join("ann", 0));
-        rejects(() -> room.act("nope", move("type", "start", "game", "holdem"), 0));
-        room.act(a, move("type", "start", "game", "gofish"), 0);
-        rejects(() -> room.act(b, move("type", "start", "game", "snap"), 0));
+        rejects(() -> room.act("nope", move("type", "start"), 0));
+        room.act(b, move("type", "choose", "game", "gofish"), 0);
+        room.act(a, move("type", "start"), 0);
+        rejects(() -> room.act(b, move("type", "start"), 0));
         assertTrue(room.view(a).contains("\"mine\":{\"cards\":["));
         assertTrue(room.view(null).contains("\"mine\":null"));
         assertFalse(room.view(null).contains("\"cards\""));

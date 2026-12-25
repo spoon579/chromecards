@@ -9,7 +9,7 @@ import java.util.Random;
 /**
  * One game in progress. The room looks after people, phones and the lobby;
  * a game only knows its own rules. To add a game, extend this, register it in
- * {@link Room#create}, and draw it in tv.html and phone.html.
+ * {@link Catalogue}, and draw it in tv.html and phone.html.
  *
  * Anything secret goes in {@link #privateView} only: the public view is sent
  * to every phone as well as the TV.
@@ -51,6 +51,27 @@ abstract class Game implements Serializable {
 
     /** Makes a safe move for the player whose turn it is, when they are away. */
     abstract void autoPlay(long now);
+
+    /** Everyone the game is waiting for, which can be several people at once. */
+    List<Integer> waitingOn() {
+        List<Integer> out = new ArrayList<>();
+        if (turn() != 0) out.add(turn());
+        return out;
+    }
+
+    /** As above, for one of the people in {@link #waitingOn}. */
+    void autoPlay(int player, long now) {
+        autoPlay(now);
+    }
+
+    /** The button that moves things along between hands, or nothing if play is under way. */
+    String nextLabel() {
+        return "";
+    }
+
+    /** What that button does. Anyone can press it, or the TV remote can. */
+    void proceed(long now) {
+    }
 
     abstract void leave(int player, long now);
 

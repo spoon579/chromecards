@@ -306,6 +306,17 @@ final class Blackjack extends Game {
     }
 
     @Override
+    String nextLabel() {
+        return phase.equals("done") && !over ? "Next round" : "";
+    }
+
+    @Override
+    void proceed(long now) {
+        round++;
+        clear();
+    }
+
+    @Override
     void leave(int player, long now) {
         int at = seats.indexOf(seat(player));
         seats.remove(at);

@@ -30,8 +30,19 @@ button, input { font-variant-numeric: lining-nums !important; }
               repeating-linear-gradient(-45deg, #9cc7d6 0 calc(var(--w) * .025), transparent 0 calc(var(--w) * .12)); }
 
 svg.pip { width: .85em; height: .85em; fill: currentColor; vertical-align: -.08em; margin-left: .08em; }
-.card.joker b { font-size: calc(var(--w) * .3); left: 8%; top: 6%; letter-spacing: -.02em; }
-.card.joker .big { width: 64%; right: 18%; bottom: 14%; fill: #6b3fa0; }
+
+/* Dice */
+.die { width: var(--d); height: var(--d); flex: none; }
+.die rect { fill: var(--card); } .die circle { fill: var(--ink); }
+.die.hid rect { fill: #24506b; stroke: #9cc7d6; stroke-width: 2; }
+.die.hit rect { fill: var(--brass); }
+.die.miss { opacity: .45; }
+
+/* Word Spies: whose word it turned out to be */
+.k0 { background: #f5bd41 !important; color: var(--ink) !important; }
+.k1 { background: #8ed1e8 !important; color: var(--ink) !important; }
+.k2 { background: #b9a294 !important; color: var(--ink) !important; }
+.k3 { background: #1f1a24 !important; color: #fff !important; }
 
 /* The cards that make a hand, and the ones that play no part in it */
 .card.core { box-shadow: 0 0 0 calc(var(--w) * .06) var(--brass), 0 calc(var(--w) * .03) calc(var(--w) * .12) rgba(20, 2, 8, .6); }

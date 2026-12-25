@@ -6,7 +6,6 @@ var SHAPES = {
   C: 'M12 1.8a5 5 0 1 1 0 10 5 5 0 1 1 0-10zM6.7 9.2a5 5 0 1 1 0 10 5 5 0 1 1 0-10zM17.3 9.2a5 5 0 1 1 0 10 5 5 0 1 1 0-10zM9.5 9h5v7h-1.7c.1 2.6 1 4.3 2.9 6H8.3c1.9-1.7 2.8-3.4 2.9-6H9.5z'
 };
 var RANK_NAMES = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king', 'ace'];
-var GAMES = { holdem: "Texas Hold'em", gofish: 'Go Fish', snap: 'Snap', blackjack: 'Blackjack', fivehundred: '500' };
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; });
@@ -15,10 +14,6 @@ function suit(s, cls) { return '<svg class="' + cls + '" viewBox="0 0 24 24"><pa
 /** One card: "TH" is the ten of hearts; nothing means face down. */
 function card(code, extra) {
   if (!code) return '<div class="card back ' + (extra || '') + '"></div>';
-  if (code === 'XX') {
-    return '<div class="card joker ' + (extra || '') + '"><b>Joker</b><svg class="big" viewBox="0 0 24 24"><path d="' +
-      'M12 1.5l2.9 6.6 7.1.7-5.4 4.8 1.6 7.1L12 17l-6.2 3.7 1.6-7.1L2 8.8l7.1-.7z' + '"/></svg></div>';
-  }
   var s = code[1];
   return '<div class="card ' + (s === 'H' || s === 'D' ? 'red ' : '') + (extra || '') + '"><b>' +
     (code[0] === 'T' ? '10' : code[0]) + '</b>' + suit(s, 'small') + suit(s, 'big') + '</div>';
@@ -27,27 +22,19 @@ function rankOf(code) { return '23456789TJQKA'.indexOf(code[0]) + 2; }
 function shortRank(r) { return r <= 10 ? String(r) : 'JQKA'[r - 11]; }
 function plural(r) { return r === 6 ? 'sixes' : RANK_NAMES[r - 2] + 's'; }
 function one(r) { return (r === 14 || r === 8 ? 'an ' : 'a ') + RANK_NAMES[r - 2]; }
-/** A bid in 500, such as "7H", as an icon or in words. */
-var SUIT_NAMES = { S: 'spades', C: 'clubs', D: 'diamonds', H: 'hearts', N: 'no trumps' };
-function bidText(b) {
-  if (b === 'MI') return 'misère';
-  if (b === 'OM') return 'open misère';
-  return b.slice(0, -1) + ' ' + SUIT_NAMES[b.slice(-1)];
+var SUIT_NAMES = { S: 'spades', C: 'clubs', D: 'diamonds', H: 'hearts' };
+function cardName(c) { return 'the ' + RANK_NAMES[rankOf(c) - 2] + ' of ' + SUIT_NAMES[c[1]]; }
+/** A die showing 1 to 6, or a covered one. Sized by --d. */
+function die(n, extra) {
+  var at = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]],
+    5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] }[n] || [];
+  return '<svg class="die ' + (n ? '' : 'hid ') + (extra || '') + '" viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="8"/>' +
+    at.map(function (p) { return '<circle cx="' + (10 + 10 * p[0]) + '" cy="' + (10 + 10 * p[1]) + '" r="4"/>'; }).join('') + '</svg>';
 }
-function bidIcon(b) {
-  if (b === 'MI') return 'Misère';
-  if (b === 'OM') return 'Open misère';
-  var s = b.slice(-1);
-  return b.slice(0, -1) + (s === 'N' ? ' NT' : suit(s, 'pip'));
-}
-function cardName(c) { return c === 'XX' ? 'the joker' : 'the ' + RANK_NAMES[rankOf(c) - 2] + ' of ' + SUIT_NAMES[c[1]]; }
-/** The sides in 500: one name each, or two partners. */
-function sides(state) {
-  return state.game.scores.map(function (score, t) {
-    var who = state.game.seats.filter(function (x) { return x.team === t; });
-    return { score: score, ids: who.map(function (x) { return x.id; }), name: list(who.map(function (x) { return nameOf(state, x.id); })) };
-  });
-}
+var FACES = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
+/** "three fours", "one six" */
+function diceText(count, face) { return count + ' ' + (count === 1 ? FACES[face] : face === 6 ? 'sixes' : FACES[face] + 's'); }
+var TEAMS = ['Gold', 'Blue'];
 function signed(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + num(Math.abs(n)); }
 function num(n) { return Number(n).toLocaleString('en-AU'); }
 function list(names) {
@@ -58,7 +45,7 @@ function nameOf(state, id) { var p = byId(state.players, id); return p ? p.name 
 function winnersText(state) {
   if (state.game.abandoned) return 'Game stopped';
   var w = state.game.winners.map(function (id) { return nameOf(state, id); });
-  return w.length > 1 ? list(w) + (state.game.key === 'fivehundred' ? ' win' : ' tie') : w.length ? w[0] + ' wins' : 'Game over';
+  return w.length > 1 ? list(w) + (state.game.key === 'wordspies' ? ' win' : ' tie') : w.length ? w[0] + ' wins' : 'Game over';
 }
 
 /** Keeps the page up to date, reconnecting whenever the connection drops. */
