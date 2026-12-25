@@ -43,6 +43,10 @@
   #centre .say { font-size: 4vh; font-weight: 700; line-height: 1.15; }
   #centre .sub { font-size: 3vh; color: var(--chalk); }
   #centre .pot { font-size: 4.4vh; font-weight: 700; color: var(--brass); }
+  .pots { display: flex; justify-content: center; gap: 2vw; font-size: 2.6vh; line-height: 1.15; }
+  .pots b { color: var(--brass); }
+  #centre .results { font-size: 3vh; line-height: 1.3; }
+  .potname { color: var(--brass); }
   .slot { flex: none; width: var(--w); height: calc(var(--w) * 1.42); border-radius: calc(var(--w) * .09);
           border: .3vh dashed rgba(251, 233, 228, .28); }
 
@@ -159,6 +163,8 @@ function backs(n, max) {
 }
 function turnText(s) { return s.game.turn ? esc(nameOf(s, s.game.turn)) + "'s turn" : ''; }
 
+function potName(i, n) { return i === 0 ? 'Main pot' : n > 2 ? 'Side pot ' + i : 'Side pot'; }
+
 var DRAW = {
   holdem: function (s, g, old) {
     var had = old && old.hand === g.hand ? old.board.length : 0, board = '';
@@ -168,19 +174,24 @@ var DRAW = {
     for (var i = 0; i < 5; i++) board += g.board[i] ? card(g.board[i], (i >= had ? 'deal' : '') + mark(g.board[i], core, five)) : '<div class="slot"></div>';
     var text = '', sub = '';
     if (g.phase === 'done') {
-      var won = g.seats.filter(function (x) { return x.won; });
-      var split = won.length > 1 && won.every(function (x) { return x.handName === won[0].handName && Math.abs(x.won - won[0].won) < 2; });
-      text = split ? esc(list(won.map(function (x) { return nameOf(s, x.id); }))) + ' split the pot with ' + won[0].handName
-        : won.map(function (x) {
-        return esc(nameOf(s, x.id)) + ' wins ' + num(x.won) + (x.handName ? ' with ' + x.handName : '');
+      text = g.results.map(function (r, i) {
+        var who = r.winners.map(function (id) { return esc(nameOf(s, id)); }), n = who.length;
+        var each = r.size % n ? '' : ', ' + num(r.size / n) + ' each';
+        return (g.results.length > 1 ? '<span class="potname">' + potName(i, g.results.length) + '</span> ' : '') +
+          list(who) + (n > 1 ? ' split ' + num(r.size) + each + (r.handName ? ',' : '') : ' wins ' + num(r.size)) +
+          (r.handName ? ' with ' + r.handName : '');
       }).join('<br>');
       if (!g.over) sub = 'Tap Deal next hand on a phone';
     } else {
       text = turnText(s);
     }
     if (g.over) { text = winnersText(s) + ' the game'; sub = 'Choose what to play next on a phone'; }
-    $('centre').innerHTML = (g.phase === 'done' ? '' : '<div class="pot">Pot ' + num(g.pot) + '</div>') +
-      '<div class="cards">' + board + '</div>' + say(text, sub);
+    $('centre').innerHTML = (g.phase === 'done' ? '' : '<div class="pot">Pot ' + num(g.pot) + '</div>' + (g.pots.length > 1 ? '<div class="pots">' + g.pots.map(function (x, i) {
+        return '<div><b>' + potName(i, g.pots.length) + ' ' + num(x.size) + '</b>' +
+          (x.can.length < 5 ? '<br>' + x.can.map(function (id) { return esc(nameOf(s, id)); }).join(', ') : '') + '</div>';
+      }).join('') + '</div>' : '')) +
+      '<div class="cards">' + board + '</div>' +
+      (g.results.length > 1 && !g.over ? '<div class="say results">' + text + '</div>' + say('', sub) : say(text, sub));
     $('ginfo').innerHTML = 'Hand ' + g.hand + '<br>Blinds ' + num(g.small) + ' and ' + num(g.big);
     seats(s, function (x) {
       var cards = x.cards ? '<div class="cards open">' + x.cards.map(function (c) { return card(c, mark(c, x.core || [], x.five || [])); }).join('') + '</div>'

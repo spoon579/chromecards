@@ -101,11 +101,15 @@ public class GamesTest {
         g.act(a, move("move", "raise", "to", "100"), 0);
         g.act(b, move("move", "raise", "to", "300"), 0);
         g.act(c, move("move", "call"), 0);
+        assertEquals("[{size=300, can=[1, 2, 3]}, {size=400, can=" + (b < c ? "[" + b + ", " + c : "[" + c + ", " + b)
+                + "]}]", g.publicView().get("pots").toString());
         g.board.addAll(HandRankTest.cards("3C 4D 9H JC QD"));
         run(g);
         assertEquals(300, seat(g, a).chips);
         assertEquals(400, seat(g, b).chips);
         assertEquals(700, seat(g, c).chips);
+        assertEquals("[{size=300, winners=[" + a + "], handName=a pair of aces}, "
+                + "{size=400, winners=[" + b + "], handName=a pair of kings}]", g.publicView().get("results").toString());
         assertFalse(g.over);
     }
 
@@ -118,6 +122,7 @@ public class GamesTest {
         seat(g, b).hole = HandRankTest.cards("2H 3S");
         g.act(a, move("move", "raise", "to", "1000"), 0);
         g.act(b, move("move", "call"), 0);
+        assertEquals("the uncalled 800 is back before the cards come", 800, seat(g, a).chips);
         g.board.addAll(HandRankTest.cards("AC KD QH JC TD"));
         run(g);
         assertEquals(1000, seat(g, a).chips);
@@ -174,6 +179,14 @@ public class GamesTest {
                     }
                 }
                 assertEquals("game " + seed, total, chips(g));
+                Map<String, Object> pub = g.publicView();
+                int inPots = 0;
+                for (Object o : (List<?>) pub.get("pots")) inPots += (Integer) ((Map<?, ?>) o).get("size");
+                if (inPots > 0) assertEquals("game " + seed, pub.get("pot"), inPots);
+                int paid = 0, won = 0;
+                for (Object o : (List<?>) pub.get("results")) paid += (Integer) ((Map<?, ?>) o).get("size");
+                for (Holdem.Seat s : g.seats) won += g.phase.equals("done") ? s.won : 0;
+                assertEquals("game " + seed, won, paid);
                 for (int id : g.seated()) g.privateView(id);
             }
             assertEquals(1, g.winners.size());

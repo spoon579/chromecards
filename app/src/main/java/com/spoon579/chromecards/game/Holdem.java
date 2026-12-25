@@ -2,6 +2,7 @@ package com.spoon579.chromecards.game;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -56,6 +57,8 @@ final class Holdem extends Game {
     int minRaise;
     String phase = "done";               // bet, pause (between streets), done
     private long wakeAt;
+    /** Who won each pot of the last hand. Null in a game saved before this was added. */
+    private ArrayList<Object> results = new ArrayList<>();
 
     Holdem(List<Integer> players, int startChips, int handsPerLevel, Random rng, long now) {
         super(rng);
@@ -79,6 +82,7 @@ final class Holdem extends Game {
         bigBlind = BIG_BLINDS[Math.min(level, BIG_BLINDS.length - 1)];
         deck = Cards.shuffledDeck(rng);
         board.clear();
+        results = new ArrayList<>();
         int playing = 0;
         for (Seat s : seats) {
             s.inHand = !s.gone && s.chips > 0;
@@ -228,8 +232,29 @@ final class Holdem extends Game {
             }
         }
         turnIdx = -1;
+        returnUncalled();
         phase = "pause";
         wakeAt = now + (allIn() ? RUNOUT_PAUSE : STREET_PAUSE);
+    }
+
+    /** Gives back the part of the biggest bet that nobody matched. */
+    private void returnUncalled() {
+        Seat top = null;
+        int second = 0;
+        for (Seat s : seats) {
+            if (!s.inHand) continue;
+            if (top == null || s.total > top.total) {
+                if (top != null) second = Math.max(second, top.total);
+                top = s;
+            } else {
+                second = Math.max(second, s.total);
+            }
+        }
+        if (top == null || !top.live() || top.total == second) return;
+        int extra = top.total - second;
+        top.total -= extra;
+        top.bet -= Math.min(extra, top.bet);
+        top.chips += extra;
     }
 
     /** No more betting is possible, so the remaining cards are just dealt out. */
@@ -265,6 +290,7 @@ final class Holdem extends Game {
     // ---- Paying out ----
 
     private void payOut(boolean showdown, Seat only, long now) {
+        results = new ArrayList<>();
         phase = "done";
         turnIdx = -1;
         List<Integer> order = new ArrayList<>();        // clockwise from the dealer's left
@@ -295,6 +321,9 @@ final class Holdem extends Game {
             } else if (payers == 1 && can.size() == 1) {
                 can.get(0).chips += size;   // the part of a bet nobody could call
                 can.get(0).total -= size;
+            } else if (!potSeats.isEmpty() && potSeats.get(potSeats.size() - 1).equals(can)) {
+                int last = potSizes.size() - 1;     // same people can win it, so it's the same pot
+                potSizes.set(last, potSizes.get(last) + size);
             } else {
                 potSizes.add(size);
                 potSeats.add(can);
@@ -336,6 +365,10 @@ final class Holdem extends Game {
                 s.chips += n;
                 s.won += n;
             }
+            List<Integer> ids = new ArrayList<>();
+            for (Seat s : winners) ids.add(s.id);
+            results.add(new LinkedHashMap<>(Json.obj("size", potSizes.get(p), "winners", ids,
+                    "handName", winners.get(0).handName)));
         }
         for (Seat s : seats) s.bet = 0;
         message = "";
@@ -442,7 +475,34 @@ final class Holdem extends Game {
             list.add(v);
         }
         return Json.obj("seats", list, "board", Cards.codes(board), "pot", pot, "phase", phase,
+                "pots", phase.equals("done") ? new ArrayList<>() : potsSoFar(),
+                "results", results == null || !phase.equals("done") ? new ArrayList<>() : results,
                 "hand", hand, "small", bigBlind / 2, "big", bigBlind);
+    }
+
+    /**
+     * The main pot and side pots so far. A new one starts at each amount somebody
+     * is all in for, listing who is still able to win it.
+     */
+    private List<Object> potsSoFar() {
+        TreeSet<Integer> caps = new TreeSet<>();
+        for (Seat s : seats) if (s.live() && s.chips == 0) caps.add(s.total);
+        List<Object> out = new ArrayList<>();
+        if (caps.isEmpty()) return out;
+        caps.add(Integer.MAX_VALUE);
+        int below = 0;
+        for (int cap : caps) {
+            int size = 0;
+            List<Integer> can = new ArrayList<>();
+            for (Seat s : seats) {
+                if (!s.inHand) continue;
+                size += Math.min(s.total, cap) - Math.min(s.total, below);
+                if (s.live() && (s.chips > 0 || s.total >= cap)) can.add(s.id);
+            }
+            below = cap;
+            if (size > 0) out.add(Json.obj("size", size, "can", can));
+        }
+        return out;
     }
 
     private boolean wonShowdown(Seat s) {
