@@ -66,6 +66,27 @@
   .rank[aria-pressed=true] { background: var(--brass); }
   .fresh { box-shadow: 0 0 0 4px #8ed1e8; }
 
+  .fivehand { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; --w: min(16vw, 10.5vh, 84px); }
+  .fivehand button { background: none; padding: 0; min-height: 0; border-radius: 9px; }
+  .fivehand button:disabled { opacity: 1; }
+  .fivehand button.no .card { filter: brightness(.55); }
+  .fivehand button[aria-pressed=true] { transform: translateY(-8px); box-shadow: 0 0 0 4px var(--brass); }
+  .bids { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .bids button { padding: 4px 2px; min-height: 44px; font-size: 19px; }
+  .bids button:disabled { opacity: .3; }
+  .bids .r { color: #ff9aa0; }
+  .bids [aria-pressed=true] .r { color: var(--red); }
+  .hands { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .hands > div { padding: 8px; border-radius: 14px; text-align: center; font-weight: 700; font-size: 20px; --w: min(27vw, 15vh, 120px); }
+  .hands.split > div { --w: min(17vw, 84px); }
+  .hands > .now { background: var(--brass); color: var(--ink); }
+  .hands > div > div { display: flex; }
+  .hands .card + .card { margin-left: calc(var(--w) * -.45); }
+  .dealerrow { display: flex; align-items: center; gap: 10px; --w: min(13vw, 60px); }
+  .dealerrow .card { margin-right: -4px; }
+  .games { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .games button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
   .snapwrap { flex: 1; display: flex; flex-direction: column; gap: 14px; }
   #snapbtn { flex: 2; min-height: 200px; font-size: 76px; background: var(--brass); color: var(--ink); border-radius: 24px;
              touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -107,7 +128,7 @@ var store = {
 };
 var token = store.get('token'), state = null, drawn = '', dragging = false, errorTimer = 0;
 // Choices made on this phone but not sent yet
-var ui = { menu: false, sure: '', game: 'holdem', chips: 1000, level: 10, raise: 0, raiseKey: '', hide: false, rank: 0, who: 0, awayTold: 0 };
+var ui = { menu: false, sure: '', game: 'holdem', chips: 1000, level: 10, raise: 0, raiseKey: '', hide: false, rank: 0, who: 0, rounds: 10, partner: 0, bet: 50, bid: '', cards: [], joker: '', handKey: '' };
 
 // ---- Talking to the Chromecast ----
 function post(path, fields) {
@@ -200,27 +221,43 @@ function menu(g) {
 
 function lobby(me) {
   var here = state.players.filter(function (p) { return p.online; }).length;
+  var short = ui.game === 'fivehundred' ? (here < 3 ? '500 needs 3 or 4 players' : here > 4 ? '500 is for 4 players at most' : '')
+    : ui.game === 'blackjack' ? (here > 7 ? 'Blackjack is for 7 players at most' : '') : here < 2 ? 'Waiting for another player' : '';
   return '<h2>At the table</h2><div class="wrap">' + state.players.map(function (p) {
       return '<span class="tag c' + p.colour + (p.online ? '' : ' away') + '">' + esc(p.name) + (p.wins ? ', ' + p.wins + (p.wins === 1 ? ' win' : ' wins') : '') + '</span>' +
         (p.online ? '' : btn('Remove ' + esc(p.name), 'remove', '', 'data-who="' + p.id + '"'));
     }).join('') + '</div>' +
-    '<h2>Choose a game</h2><div class="stack">' + Object.keys(GAMES).map(function (k) { return pick(GAMES[k], 'game', k); }).join('') + '</div>' +
-    (ui.game === 'holdem' ? '<div><p>Starting chips</p><div class="row quick" style="margin-top:8px">' + pick('500', 'chips', 500) + pick('1,000', 'chips', 1000) + pick('2,000', 'chips', 2000) + '</div></div>' +
+    '<h2>Choose a game</h2><div class="games">' + Object.keys(GAMES).map(function (k) { return pick(GAMES[k], 'game', k); }).join('') + '</div>' +
+    (ui.game === 'holdem' || ui.game === 'blackjack' ? '<div><p>Starting chips</p><div class="row quick" style="margin-top:8px">' + pick('500', 'chips', 500) + pick('1,000', 'chips', 1000) + pick('2,000', 'chips', 2000) + '</div></div>' : '') +
+    (ui.game === 'blackjack' ? '<div><p>Rounds</p><div class="row quick" style="margin-top:8px">' + pick('10', 'rounds', 10) + pick('20', 'rounds', 20) + pick('No limit', 'rounds', 0) + '</div></div>' : '') +
+    (ui.game === 'fivehundred' ? partners() : '') +
+    (ui.game === 'holdem' ?
       '<div><p>Blinds go up</p><div class="row quick" style="margin-top:8px">' + pick('Every 5 hands', 'level', 5) + pick('Every 10 hands', 'level', 10) + pick('Never', 'level', 0) + '</div></div>' : '') +
     (ui.game === 'gofish' ? '<p>Ask for cards you hold and collect all four of a rank. Most books wins.</p>' : '') +
     (ui.game === 'snap' ? '<p>Take turns to play a card. First to hit Snap on a matching pair takes the pile. A wrong snap costs you a card.</p>' : '') +
-    '<div class="push">' + btn(here < 2 ? 'Waiting for another player' : 'Deal for ' + here + ' players', 'start', 'main', 'style="width:100%"' + (here < 2 ? ' disabled' : '')) + '</div>';
+    '<div class="push">' + btn(short || 'Deal for ' + here + (here === 1 ? ' player' : ' players'), 'start', 'main', 'style="width:100%"' + (short ? ' disabled' : '')) + '</div>';
+}
+/** With four at the table, choose who sits opposite the first player. */
+function partners() {
+  var here = state.players.filter(function (p) { return p.online; });
+  if (here.length !== 4) return '<p>' + (here.length === 3 ? 'With three, everyone plays for themselves.' : 'Four play in pairs. Three play for themselves.') + '</p>';
+  var rest = here.slice(1);
+  if (!byId(rest, ui.partner)) ui.partner = rest[1].id;
+  return '<div><p>Who is ' + esc(here[0].name) + '\'s partner?</p><div class="row quick" style="margin-top:8px">' + rest.map(function (p) {
+    return pick(esc(p.name), 'partner', p.id);
+  }).join('') + '</div></div>';
 }
 function watching(g) {
-  return '<p class="status">' + (g.over ? winnersText(state) + ' the game' : 'You\'re watching this one') + '</p>' +
+  return '<p class="status">' + (g.over ? overText(g) : 'You\'re watching this one') + '</p>' +
     (g.over ? next() : '<p>Follow along on the TV. You\'ll be dealt in when the next game starts.</p>');
 }
 function next() {
   return '<div class="stack push">' + btn('Play again', 'again', 'main') + btn('Choose another game', 'lobby') + '</div>';
 }
+function overText(g) { return g.abandoned ? esc(g.message) : esc(winnersText(state)) + ' the game'; }
 function over(me, g) {
   var won = g.winners.indexOf(me.id) >= 0;
-  return '<h1>' + (won && g.winners.length === 1 ? 'You win!' : esc(winnersText(state)) + ' the game') + '</h1>' + next();
+  return '<h1>' + (won && (g.winners.length === 1 || g.key === 'fivehundred') ? 'You win!' : overText(g)) + '</h1>' + next();
 }
 /** Lets the others keep the game moving when somebody's phone has gone. */
 function away(me, g) {
@@ -309,14 +346,133 @@ var SCREEN = {
   }
 };
 function setRaise(n) { ui.raise = Math.max(state.mine.minTo, Math.min(state.mine.maxTo, n)); }
+SCREEN.blackjack = function (me, g, m) {
+  var mine = byId(g.seats, me.id), top, actions = '', myTurn = g.turn === me.id;
+  if (g.phase === 'bet') {
+    var most = m.chips + m.bet, least = Math.min(10, most);
+    ui.bet = Math.max(least, Math.min(most, ui.bet));
+    top = '<p class="status' + (m.bet ? '' : ' go') + '">' + (m.bet ? 'You\'ve bet ' + num(m.bet) : most ? 'Place your bet' : 'You\'re out of chips') + '</p>';
+    if (m.bet) {
+      actions = btn('Deal without the others', 'bjdeal') + btn('Change my bet', 'unbet');
+      if (ui.rebet) actions = '';
+    }
+    if (most && (!m.bet || ui.rebet)) {
+      actions = '<div class="amount">' + btn('−10', 'betstep', '', 'data-by="-10"') + '<p class="status" style="flex:1;text-align:center">' + num(ui.bet) + '</p>' + btn('+10', 'betstep', '', 'data-by="10"') + '</div>' +
+        '<div class="row quick">' + [['10', 10], ['50', 50], ['100', 100], ['All in', most]].map(function (q) { return btn(q[0], 'betset', '', 'data-to="' + q[1] + '"' + (q[1] > most ? ' disabled' : '')); }).join('') + '</div>' +
+        btn('Bet ' + num(ui.bet), 'bet', 'main');
+    }
+  } else if (g.phase === 'done') {
+    top = '<p class="status' + (mine.won > 0 ? ' go' : '') + '">' + (!mine.hands.length ? 'You sat that one out' : mine.won > 0 ? 'You win ' + num(mine.won) : mine.won < 0 ? 'You lose ' + num(-mine.won) : 'You break even') + '</p>';
+    actions = btn('Next round', 'next', 'main');
+  } else {
+    top = myTurn ? '<p class="status go">Your turn</p>' : g.phase === 'dealer' ? '<p class="status">Dealer\'s turn</p>' : waiting(g);
+  }
+  if (m.canRebuy) actions += btn('Buy back in for ' + num(m.rebuy), 'rebuy');
+  if (myTurn) {
+    actions = (m.canDouble || m.canSplit ? '<div class="row">' + (m.canDouble ? btn('Double to ' + num(m.stake * 2), 'double') : '') + (m.canSplit ? btn('Split', 'split') : '') + '</div>' : '') +
+      '<div class="row">' + btn('Stand', 'stand') + btn('Hit', 'hit', 'main') + '</div>';
+  }
+  var words = { blackjack: 'Blackjack!', win: 'wins', push: 'push', lose: 'loses', bust: 'bust' };
+  return top + '<div class="money"><span>Round<b>' + g.round + (g.rounds ? ' of ' + g.rounds : '') + '</b></span><span>Your bet<b>' + num(mine.bet) + '</b></span><span>Your chips<b>' + num(m.chips) + '</b></span></div>' +
+    (g.dealer.length ? '<div class="dealerrow"><span>Dealer</span>' + g.dealer.map(function (c) { return card(c); }).join('') + '<span style="margin-left:6px">' + (g.dealerTotal || '') + '</span></div>' : '') +
+    '<div class="hands' + (mine.hands.length > 1 ? ' split' : '') + '">' + mine.hands.map(function (h) {
+      return '<div class="' + (h.now && mine.hands.length > 1 ? 'now' : '') + '"><div>' + h.cards.map(function (c) { return card(c); }).join('') + '</div>' +
+        (h.result === 'blackjack' || h.natural && !h.result ? 'Blackjack!' : h.total + (h.result ? ' ' + words[h.result] : '')) + '</div>';
+    }).join('') + '</div><div class="stack push">' + actions + '</div>';
+};
+
+SCREEN.fivehundred = function (me, g, m) {
+  var mine = g.turn === me.id, top = '', actions = '', teams = sides(state), legal = m.legal || [];
+  var key = g.hand + g.phase + m.cards.length + mine;
+  if (ui.handKey !== key) { ui.handKey = key; ui.cards = []; ui.joker = ''; ui.bid = ''; ui.high = 0; }
+  var by = g.contractor === me.id ? 'You' : g.contractor ? esc(nameOf(state, g.contractor)) : '';
+  var deal = by ? by + (g.phase === 'bid' ? ' bid ' : g.contractor === me.id ? ' play ' : ' plays ') + bidText(g.contract) + ' (' + g.value + ')' : 'No bids yet';
+  var suitRow = function (suits, none) {
+    return '<div class="bids">' + (none ? btn('None', 'pick', '', 'data-group="joker" data-value="" aria-pressed="' + !ui.joker + '"') : '') + suits.map(function (x) {
+      return '<button data-act="pick" data-group="joker" data-value="' + x + '" aria-label="' + SUIT_NAMES[x] + '" aria-pressed="' + (ui.joker === x) + '"><span class="' + (x === 'H' || x === 'D' ? 'r' : '') + '">' + suit(x, 'pip') + '</span></button>';
+    }).join('') + '</div>';
+  };
+  if (g.phase === 'bid') {
+    top = mine ? '<p class="status go">Your bid</p>' : waiting(g);
+    if (mine) {
+      var first = m.bids.filter(function (b) { return b !== 'MI' && b !== 'OM'; })[0], from = first ? parseInt(first, 10) : 11, cells = '';
+      // Three levels at a time, so Pass and Bid stay on screen.
+      var more = from <= 7, lo = more && ui.high ? 9 : from, hi = more && !ui.high ? 8 : 10;
+      for (var l = lo; l <= hi; l++) ['S', 'C', 'D', 'H', 'N'].forEach(function (x) {
+        var b = l + x;
+        cells += btn('<span class="' + (x === 'H' || x === 'D' ? 'r' : '') + '">' + bidIcon(b).replace(' NT', '<small> NT</small>') + '</span>', 'pick', '',
+          'data-group="bid" data-value="' + b + '" aria-label="' + bidText(b) + '" aria-pressed="' + (ui.bid === b) + '"' + (m.bids.indexOf(b) < 0 ? ' disabled' : ''));
+      });
+      actions = '<div class="bids">' + cells + '</div><div class="row quick">' + ['MI', 'OM'].filter(function (b) { return m.bids.indexOf(b) >= 0; }).map(function (b) {
+        return btn(bidIcon(b) + ' ' + (b === 'MI' ? 250 : 500), 'pick', '', 'data-group="bid" data-value="' + b + '" aria-pressed="' + (ui.bid === b) + '"');
+      }).join('') + (more ? btn(ui.high ? 'Lower bids' : '9s and 10s', 'pick', '', 'data-group="high" data-value="' + (ui.high ? 0 : 1) + '"') : '') + '</div><div class="row">' + btn('Pass', 'pass') + btn(ui.bid ? 'Bid ' + bidText(ui.bid) : 'Choose a bid', 'bid', 'main', ui.bid ? '' : 'disabled') + '</div>';
+    }
+  } else if (g.phase === 'kitty') {
+    top = mine ? '<p class="status go">Throw away three cards</p>' : '<p class="status">' + by + ' has the kitty</p>';
+    if (mine) {
+      var left = 3 - ui.cards.length, loose = /N$|MI|OM/.test(g.contract) && m.cards.indexOf('XX') >= 0 && ui.cards.indexOf('XX') < 0;
+      actions = (loose ? '<p>Make the joker the top card of a suit?</p>' + suitRow(['S', 'C', 'D', 'H'], true) : '') +
+        btn(left ? 'Choose ' + left + ' more' : 'Throw these away', 'discard', 'main', left ? 'disabled' : '');
+    }
+  } else if (g.phase === 'done') {
+    var t = byId(g.seats, me.id).team, ch = g.result.changes[t];
+    top = '<p class="status">' + bidText(g.contract).replace(/^./, function (c) { return c.toUpperCase(); }) + (g.result.made ? ' made' : ' failed') + '. ' + (teams[t].ids.length > 1 ? 'Your side ' : 'You ') + (ch ? signed(ch) : 0) + '</p>';
+    actions = btn('Deal next hand', 'deal', 'main');
+  } else {
+    top = m.out ? '<p class="status">You sit out while your partner plays</p>' : mine ? '<p class="status go">Your turn</p>' : g.phase === 'trick' ? '<p class="status">' + (g.trickWinner === me.id ? 'You take' : esc(nameOf(state, g.trickWinner)) + ' takes') + ' the trick</p>' : waiting(g);
+    if (mine) {
+      var c = ui.cards[0], naming = c === 'XX' && m.nameSuit.length;
+      actions = (naming ? '<p>Which suit should everyone follow?</p>' + suitRow(m.nameSuit) : '') +
+        btn(c ? 'Play ' + cardName(c) : 'Choose a card', 'play5', 'main', c && (!naming || ui.joker) ? '' : 'disabled');
+    }
+  }
+  var choosing = mine && (g.phase === 'kitty' || g.phase === 'play');
+  return top + '<div class="money">' + teams.map(function (t) { return '<span>' + (t.ids.indexOf(me.id) >= 0 ? (t.ids.length > 1 ? 'Your side' : 'You') : esc(t.name)) + '<b>' + String(t.score).replace('-', '−') + '</b></span>'; }).join('') + '</div>' +
+    '<p' + (g.phase === 'done' ? ' hidden' : '') + '>' + deal + (g.phase === 'play' && g.led && mine ? '. Follow ' + SUIT_NAMES[g.led] : '') + '</p>' +
+    (m.out ? '' : '<div class="fivehand">' + m.cards.map(function (c) {
+      return btn(card(c, m.fresh.indexOf(c) >= 0 ? 'fresh' : ''), 'tap', g.phase === 'play' && mine && legal.indexOf(c) < 0 ? 'no' : '',
+        'data-card="' + c + '" aria-label="' + cardName(c) + '" aria-pressed="' + (ui.cards.indexOf(c) >= 0) + '"' + (choosing ? '' : ' disabled'));
+    }).join('') + '</div>') + '<div class="stack push">' + actions + '</div>';
+};
+
 function raiseText(m) {
   return +ui.raise >= m.maxTo ? 'All in, ' + num(m.maxTo) : (m.toMatch ? 'Raise to ' : 'Bet ') + num(ui.raise);
 }
 
 // ---- Buttons ----
-function start() { send({ type: 'start', game: ui.game, chips: ui.chips, level: ui.level }); }
+function start() {
+  send({ type: 'start', game: ui.game, chips: ui.chips, level: ui.level, rounds: ui.rounds, partner: ui.partner });
+  ui.rebet = false;
+}
 var ACT = {
-  pick: function (d) { ui[d.group] = isNaN(d.value) ? d.value : +d.value; render(); },
+  pick: function (d) { ui[d.group] = d.value === '' || isNaN(d.value) ? d.value : +d.value; render(); },
+  betset: function (d) { ui.bet = +d.to; render(); },
+  betstep: function (d) {
+    var n = +ui.bet + +d.by;
+    ui.bet = Math.max(10, Math.min(state.mine.chips + state.mine.bet, n % 10 ? (d.by > 0 ? Math.floor(n / 10) : Math.ceil(n / 10)) * 10 : n));
+    render();
+  },
+  bet: function () { ui.rebet = false; move({ move: 'bet', amount: ui.bet }); },
+  unbet: function () { ui.rebet = true; render(); },
+  bjdeal: function () { move({ move: 'deal' }); },
+  pass: function () { move({ move: 'bid', bid: 'Pass' }); },
+  bid: function () { move({ move: 'bid', bid: ui.bid }); },
+  discard: function () { move({ move: 'discard', cards: ui.cards.join(','), suit: ui.joker }); },
+  play5: function () { move({ move: 'play', card: ui.cards[0], suit: ui.joker }); },
+  tap: function (d) {
+    var at = ui.cards.indexOf(d.card);
+    if (state.game.phase === 'kitty') {
+      if (at >= 0) ui.cards.splice(at, 1); else if (ui.cards.length < 3) ui.cards.push(d.card);
+    } else if (state.mine.legal.indexOf(d.card) < 0) {
+      showError(state.game.led ? 'You have to follow ' + SUIT_NAMES[state.game.led] + ' if you can.' : 'You can\'t lead that now.');
+    } else if (at >= 0 && !(d.card === 'XX' && state.mine.nameSuit.length)) {
+      ACT.play5();
+      return;
+    } else {
+      ui.cards = [d.card];
+    }
+    render();
+  },
   start: start,
   again: function () { ui.game = state.game.key; start(); },
   lobby: function () { send({ type: 'lobby' }); },
@@ -330,7 +486,7 @@ var ACT = {
   end: function () { twice('end', function () { ui.menu = false; send({ type: 'end' }); }); },
   leave: function () { twice('leave', function () { ui.menu = false; send({ type: 'leave' }); }); }
 };
-['fold', 'check', 'call', 'deal', 'show', 'rebuy'].forEach(function (m) { ACT[m] = function () { move({ move: m }); }; });
+['fold', 'check', 'call', 'deal', 'show', 'rebuy', 'next', 'hit', 'stand', 'double', 'split'].forEach(function (m) { ACT[m] = function () { move({ move: m }); }; });
 function twice(act, go) {
   if (ui.sure === act) { ui.sure = ''; go(); } else { ui.sure = act; }
   render();

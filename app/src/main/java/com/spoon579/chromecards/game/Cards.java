@@ -8,6 +8,9 @@ import java.util.Random;
 /** A card is a number from 0 to 51: suit * 13 + (rank - 2), aces high (14). */
 final class Cards {
 
+    /** Only in the pack for 500. */
+    static final int JOKER = 52;
+
     private static final String RANKS = "23456789TJQKA";
     private static final String SUITS = "CDHS";
     private static final String[] NAMES = {"two", "three", "four", "five", "six", "seven",
@@ -24,12 +27,14 @@ final class Cards {
         return card / 13;
     }
 
-    /** Two letters, such as "TH" for the ten of hearts. */
+    /** Two letters, such as "TH" for the ten of hearts, or "XX" for the joker. */
     static String code(int card) {
+        if (card == JOKER) return "XX";
         return "" + RANKS.charAt(card % 13) + SUITS.charAt(suit(card));
     }
 
     static int parse(String code) {
+        if (code.equals("XX")) return JOKER;
         return SUITS.indexOf(code.charAt(1)) * 13 + RANKS.indexOf(code.charAt(0));
     }
 

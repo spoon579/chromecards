@@ -40,6 +40,7 @@ public final class Room {
     private long rev = System.currentTimeMillis();
     private long savedRev = rev;
     private String url = "";
+    private String pages = "";
 
     public Room(File file) {
         this.file = file;
@@ -87,6 +88,11 @@ public final class Room {
         if (url.equals(this.url)) return;
         this.url = url;
         changed();
+    }
+
+    /** Identifies the phone page, so phones showing an older one know to reload. */
+    synchronized void setPages(String pages) {
+        this.pages = pages;
     }
 
     public synchronized void save() {
@@ -232,7 +238,9 @@ public final class Room {
     private void start(Map<String, String> in, long now) {
         List<Integer> ids = new ArrayList<>();
         for (Player p : s.players) if (p.online) ids.add(p.id);
-        if (ids.size() < 2) throw new Rejected("You need at least two players.");
+        if (ids.size() < 2 && !"blackjack".equals(in.get("game"))) {
+            throw new Rejected("You need at least two players.");
+        }
         s.game = create(String.valueOf(in.get("game")), ids, in, now);
         s.counted = false;
     }
@@ -247,9 +255,27 @@ public final class Room {
                 return new GoFish(ids, random);
             case "snap":
                 return new Snap(ids, random);
+            case "blackjack":
+                if (ids.size() > 7) throw new Rejected("Blackjack takes up to 7 players.");
+                return new Blackjack(ids, option(in, "chips", 1000, 500, 1000, 2000),
+                        option(in, "rounds", 10, 0, 10, 20), random);
+            case "fivehundred":
+                if (ids.size() != 3 && ids.size() != 4) throw new Rejected("500 needs 3 or 4 players.");
+                return new FiveHundred(partnered(ids, in), random);
             default:
                 throw new Rejected("Choose a game first.");
         }
+    }
+
+    /** Seats the first player opposite the partner chosen for them. */
+    private static List<Integer> partnered(List<Integer> ids, Map<String, String> in) {
+        if (ids.size() != 4 || in.get("partner") == null) return ids;
+        Integer partner = Game.number(in, "partner");
+        if (ids.indexOf(partner) < 1) return ids;
+        List<Integer> out = new ArrayList<>(ids);
+        out.remove(partner);
+        out.add(2, partner);
+        return out;
     }
 
     private static int option(Map<String, String> in, String key, int normal, Integer... allowed) {
@@ -261,7 +287,7 @@ public final class Room {
     private void settleWins(boolean stoppedEarly) {
         if (s.game == null || !s.game.over || s.counted) return;
         s.counted = true;
-        if (stoppedEarly) return;       // only games played out count
+        if (stoppedEarly || s.game.abandoned) return;       // only games played out count
         for (int id : s.game.winners) {
             Player p = player(id);
             if (p != null) p.wins++;
@@ -286,10 +312,11 @@ public final class Room {
             game.put("turn", g.turn());
             game.put("message", g.message);
             game.put("over", g.over);
+            game.put("abandoned", g.abandoned);
             game.put("winners", g.winners);
             if (me != null && g.seated().contains(me.id)) mine = g.privateView(me.id);
         }
-        return Json.write(Json.obj("rev", rev, "url", url, "players", people, "game", game,
+        return Json.write(Json.obj("rev", rev, "url", url, "pages", pages, "players", people, "game", game,
                 "me", me == null ? 0 : me.id, "mine", mine));
     }
 }

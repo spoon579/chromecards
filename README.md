@@ -13,6 +13,8 @@ Google TV that runs entirely on the home Wi-Fi.
 | Game | Players | Notes |
 | --- | --- | --- |
 | Texas Hold'em | 2 to 10 | No limit, play chips, side pots. Choose starting chips and how fast the blinds go up. Anyone out of chips can buy back in. |
+| Blackjack | 1 to 7 | Against an automatic dealer who stands on 17. Double, split, 3 to 2 for a blackjack. Furthest ahead after the last round wins. |
+| 500 | 3 or 4 | Australian rules. Four play in pairs, three for themselves. Misère after a seven bid, open misère any time. |
 | Go Fish | 2 to 8 | Getting the card you asked for earns another go. Run out and you pick up five more. |
 | Snap | 2 to 10 | One pile in the middle. A wrong snap costs a card. |
 

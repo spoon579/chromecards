@@ -22,6 +22,8 @@ abstract class Game implements Serializable {
     /** The latest thing that happened, in words, for the TV and phones. */
     String message = "";
     boolean over;
+    /** Stopped because someone left, so nobody gets a win for it. */
+    boolean abandoned;
     List<Integer> winners = new ArrayList<>();
 
     Game(Random rng) {

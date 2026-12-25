@@ -319,6 +319,308 @@ public class GamesTest {
         }
     }
 
+    // ---- Blackjack ----
+
+    private static Blackjack dealt(String dealer, String... hands) {
+        Blackjack g = new Blackjack(ids(hands.length), 1000, 0, new Random(1));
+        for (int i = 1; i <= hands.length; i++) g.act(i, move("move", "bet", "amount", "100"), 0);
+        g.dealer.clear();
+        g.dealer.addAll(HandRankTest.cards(dealer));
+        for (int i = 0; i < hands.length; i++) {
+            Blackjack.Hand h = g.seats.get(i).hands.get(0);
+            h.cards.clear();
+            h.cards.addAll(HandRankTest.cards(hands[i]));
+            h.done = false;
+            h.result = "";
+        }
+        g.begin(0);
+        return g;
+    }
+
+    private static void finishRound(Blackjack g) {
+        for (int i = 0; i < 30 && g.phase.equals("dealer"); i++) g.tick(Long.MAX_VALUE / 2 + i * 100000L);
+        assertEquals("done", g.phase);
+    }
+
+    @Test
+    public void blackjackPayouts() {
+        Blackjack g = dealt("TS 9D", "AS KS", "TH TD", "TC 9C", "TC 8C");
+        assertEquals("a natural needs no decision", 2, g.turn());
+        assertTrue("hole card hidden", g.publicView().get("dealer").toString().equals("[TS, null]"));
+        assertFalse(Json.write(g.publicView()).contains("9D"));
+        for (int i = 2; i <= 4; i++) g.act(i, move("move", "stand"), 0);
+        finishRound(g);
+        assertEquals(1150, g.seats.get(0).chips);
+        assertEquals(1100, g.seats.get(1).chips);
+        assertEquals(1000, g.seats.get(2).chips);
+        assertEquals(900, g.seats.get(3).chips);
+    }
+
+    @Test
+    public void dealerBlackjackEndsTheRoundAtOnce() {
+        Blackjack g = dealt("AS KD", "AH KH", "TH TD");
+        assertEquals("dealer", g.phase);
+        finishRound(g);
+        assertEquals(1000, g.seats.get(0).chips);
+        assertEquals(900, g.seats.get(1).chips);
+    }
+
+    @Test
+    public void doublingAndSplitting() {
+        Blackjack g = dealt("TS 7D", "8S 8D", "5S 6D");
+        rejects(() -> g.act(2, move("move", "hit"), 0));
+        g.act(1, move("move", "split"), 0);
+        assertEquals(2, g.seats.get(0).hands.size());
+        assertEquals(800, g.seats.get(0).chips);
+        while (g.turn() == 1) g.act(1, move("move", "stand"), 0);
+        g.act(2, move("move", "double"), 0);
+        assertEquals(200, g.seats.get(1).hands.get(0).bet);
+        assertEquals("dealer", g.phase);
+        // Split aces get one card each, and 21 that way isn't a blackjack.
+        Blackjack a = dealt("TS 7D", "AS AD");
+        a.act(1, move("move", "split"), 0);
+        assertEquals("dealer", a.phase);
+        a.seats.get(0).hands.get(0).cards.set(1, Cards.parse("KD"));
+        finishRound(a);
+        assertEquals("win", a.seats.get(0).hands.get(0).result);
+        assertEquals(15, Blackjack.total(HandRankTest.cards("AS AD 3C")));
+        assertEquals(12, Blackjack.total(HandRankTest.cards("AS AD KC")));
+    }
+
+    @Test
+    public void randomBlackjackBalances() throws Exception {
+        for (int seed = 0; seed < 3000; seed++) {
+            Random r = new Random(seed);
+            Blackjack g = new Blackjack(ids(1 + r.nextInt(7)), 500, 20, new Random(seed));
+            long now = 0;
+            for (int step = 0; !g.over; step++) {
+                assertTrue("game " + seed + " never ends", step < 5000);
+                now += 5000;
+                if (step % 31 == 0) g = copy(g);
+                for (Blackjack.Seat s : g.seats) assertTrue(s.chips >= 0);
+                if (seed % 5 == 0 && r.nextInt(60) == 0) {
+                    g.leave(g.seated().get(r.nextInt(g.seats.size())), now);
+                } else if (g.phase.equals("bet")) {
+                    for (int id : g.seated()) {
+                        if (!g.phase.equals("bet")) break;
+                        Map<String, Object> v = g.privateView(id);
+                        if ((Boolean) v.get("canRebuy")) g.act(id, move("move", "rebuy"), now);
+                        int have = (Integer) g.privateView(id).get("chips") + (Integer) v.get("bet");
+                        int bet = have < 10 || r.nextInt(5) == 0 ? have : 10 * (1 + r.nextInt(have / 10));
+                        g.act(id, move("move", "bet", "amount", "" + bet), now);
+                    }
+                } else if (g.phase.equals("done")) {
+                    for (Blackjack.Seat s : g.seats) for (Blackjack.Hand h : s.hands) assertFalse(h.result.isEmpty());
+                    g.act(g.seated().get(0), move("move", "next"), now);
+                } else if (g.turn() != 0) {
+                    Map<String, Object> v = g.privateView(g.turn());
+                    if ((Boolean) v.get("canSplit")) g.act(g.turn(), move("move", "split"), now);
+                    else if ((Boolean) v.get("canDouble") && r.nextInt(4) == 0) g.act(g.turn(), move("move", "double"), now);
+                    else g.act(g.turn(), move("move", r.nextBoolean() ? "hit" : "stand"), now);
+                } else {
+                    g.tick(now);
+                }
+                Json.write(g.publicView());
+            }
+        }
+    }
+
+    // ---- 500 ----
+
+    private static FiveHundred contract(int players, String bid) {
+        FiveHundred g = new FiveHundred(ids(players), new Random(1));
+        int first = g.turn();
+        g.act(first, move("move", "bid", "bid", bid.equals("MI") ? "7S" : bid), 0);
+        while (g.phase.equals("bid")) {
+            if (bid.equals("MI") && g.contract.equals("7S")) g.act(g.turn(), move("move", "bid", "bid", "MI"), 0);
+            else g.act(g.turn(), move("move", "bid", "bid", "Pass"), 0);
+        }
+        return g;
+    }
+
+    /** Gives the players these hands, starting from the contractor, and goes straight to play. */
+    private static void rig(FiveHundred g, String... hands) {
+        for (int i = 0; i < hands.length; i++) {
+            g.hands.set((g.contractor + i) % g.ids.size(), new ArrayList<>(HandRankTest.cards(hands[i])));
+        }
+        g.turn = g.contractor;
+        g.phase = "play";
+    }
+
+    private static void playCard(FiveHundred g, String card) {
+        g.act(g.turn(), move("move", "play", "card", card), 0);
+    }
+
+    @Test
+    public void bidValuesAndOrder() {
+        assertEquals(40, FiveHundred.value("6S"));
+        assertEquals(120, FiveHundred.value("6N"));
+        assertEquals(200, FiveHundred.value("7H"));
+        assertEquals(260, FiveHundred.value("8C"));
+        assertEquals(520, FiveHundred.value("10N"));
+        FiveHundred g = new FiveHundred(ids(4), new Random(1));
+        rejects(() -> g.act(g.turn(), move("move", "bid", "bid", "MI"), 0));
+        g.act(g.turn(), move("move", "bid", "bid", "6H"), 0);
+        rejects(() -> g.act(g.turn(), move("move", "bid", "bid", "6D"), 0));
+        rejects(() -> g.act(g.turn(), move("move", "bid", "bid", "MI"), 0));
+        g.act(g.turn(), move("move", "bid", "bid", "7S"), 0);
+        g.act(g.turn(), move("move", "bid", "bid", "MI"), 0);
+        rejects(() -> g.act(g.turn(), move("move", "bid", "bid", "7N"), 0));
+        g.act(g.turn(), move("move", "bid", "bid", "8S"), 0);
+        rejects(() -> g.act(g.turn(), move("move", "bid", "bid", "MI"), 0));
+    }
+
+    @Test
+    public void everyonePassingDealsAgain() {
+        FiveHundred g = new FiveHundred(ids(4), new Random(1));
+        int d = g.dealer;
+        for (int i = 0; i < 4; i++) g.act(g.turn(), move("move", "bid", "bid", "Pass"), 0);
+        assertEquals("bid", g.phase);
+        assertEquals((d + 1) % 4, g.dealer);
+        assertEquals(2, g.hand);
+    }
+
+    @Test
+    public void bowersRankAboveTheAce() {
+        FiveHundred g = contract(4, "7H");
+        String[] order = {"XX", "JH", "JD", "AH", "KH", "QH", "TH", "4H"};
+        for (int i = 1; i < order.length; i++) {
+            assertTrue(order[i], g.power(Cards.parse(order[i - 1]), 2) > g.power(Cards.parse(order[i]), 2));
+        }
+        assertTrue(g.power(Cards.parse("4H"), 3) > g.power(Cards.parse("AS"), 3));
+        // The left bower is a heart now, so it needn't follow diamonds and must follow hearts.
+        rig(g, "AD 5H", "JD 6D", "KD 6H", "QD 7H");
+        playCard(g, "AD");
+        assertEquals("[6D]", Cards.codes(g.legal(g.turn)).toString());
+        rejects(() -> playCard(g, "JD"));
+        playCard(g, "6D");
+        playCard(g, "KD");
+        playCard(g, "QD");
+        g.tick(Long.MAX_VALUE);
+        assertEquals(1, g.tricks[g.contractor]);
+        playCard(g, "5H");
+        assertEquals("[JD]", Cards.codes(g.legal(g.turn)).toString());
+    }
+
+    @Test
+    public void jokerWithoutTrumps() {
+        FiveHundred g = contract(4, "7N");
+        rig(g, "AD 5H", "XX 6D", "XX 6H", "QD 7H");
+        playCard(g, "AD");
+        rejects(() -> playCard(g, "XX"));                       // still has a diamond
+        playCard(g, "6D");
+        assertEquals("may be kept back", 2, g.legal(g.turn).size());
+        playCard(g, "XX");
+        playCard(g, "QD");
+        assertEquals("joker wins", 1, g.tricks[(g.contractor + 2) % 4]);
+
+        FiveHundred l = contract(4, "7N");
+        rig(l, "XX 5H", "AS 6D", "KS 6H", "QD 7H");
+        rejects(() -> playCard(l, "XX"));                       // must name a suit
+        l.act(l.turn(), move("move", "play", "card", "XX", "suit", "S"), 0);
+        assertEquals("[AS]", Cards.codes(l.legal(l.turn)).toString());
+    }
+
+    @Test
+    public void misereSitsPartnerOutAndStopsAtTheFirstTrickWon() {
+        FiveHundred g = contract(4, "MI");
+        rig(g, "4D 5H", "6D KH", "7D 7H", "8D XX");
+        int c = g.contractor;
+        playCard(g, "4D");
+        playCard(g, "6D");
+        assertEquals("partner is skipped", g.ids.get((c + 3) % 4).intValue(), g.turn());
+        playCard(g, "8D");
+        g.tick(Long.MAX_VALUE);
+        assertEquals("play", g.phase);
+        g.act(g.turn(), move("move", "play", "card", "XX", "suit", "H"), 0);
+        playCard(g, "5H");
+        playCard(g, "KH");
+        g.tick(Long.MAX_VALUE);
+        assertEquals("nothing left to lose", 0, g.tricks[c]);
+
+        FiveHundred lost = contract(4, "MI");
+        rig(lost, "AD 5H", "6D KH", "7D 7H", "8D TH");
+        playCard(lost, "AD");
+        playCard(lost, "6D");
+        playCard(lost, "8D");
+        lost.tick(Long.MAX_VALUE);
+        assertEquals("done", lost.phase);
+        assertEquals(-250, lost.scores[lost.team(lost.contractor)]);
+        assertEquals("nothing for the others", 0, lost.scores[1 - lost.team(lost.contractor)]);
+    }
+
+    @Test
+    public void scoringContracts() {
+        FiveHundred g = contract(3, "7H");
+        for (int i = 0; i < 400 && !g.phase.equals("done"); i++) {
+            if (g.turn() != 0) g.autoPlay(0);
+            else g.tick(Long.MAX_VALUE);
+        }
+        int took = g.tricks[g.contractor];
+        for (int i = 0; i < 3; i++) {
+            int want = i == g.contractor ? (took == 10 ? 250 : took >= 7 ? 200 : -200) : 10 * g.tricks[i];
+            assertEquals(want, g.scores[i]);
+        }
+    }
+
+    @Test
+    public void random500GamesFinish() throws Exception {
+        int misere = 0, open = 0, won = 0;
+        for (int seed = 0; seed < 3000; seed++) {
+            Random r = new Random(seed);
+            int n = 3 + seed % 2;
+            FiveHundred g = new FiveHundred(ids(n), new Random(seed));
+            long now = 0;
+            for (int step = 0; !g.over; step++) {
+                assertTrue("game " + seed + " never ends", step < 60000);
+                now += 5000;
+                if (step % 53 == 0) g = copy(g);
+                int all = g.kitty.size() + g.trickCards.size();
+                for (List<Integer> h : g.hands) all += h.size();
+                if (g.phase.equals("bid") || g.phase.equals("kitty")) assertEquals(n == 4 ? 43 : 33, all);
+                Json.write(g.publicView());
+                if (g.phase.equals("done")) {
+                    int t = 0;
+                    for (int x : g.tricks) t += x;
+                    if (!g.contract.endsWith("M") && !g.contract.equals("MI")) assertEquals(10, t);
+                    if (g.contract.equals("MI")) misere++;
+                    if (g.contract.equals("OM")) open++;
+                    g.act(1, move("move", "deal"), now);
+                } else if (g.turn() == 0) {
+                    assertTrue(g.tick(now));
+                } else if (g.phase.equals("bid") && r.nextInt(3) == 0) {
+                    List<?> can = (List<?>) g.privateView(g.turn()).get("bids");
+                    if (can.isEmpty()) g.autoPlay(now);
+                    else g.act(g.turn(), move("move", "bid", "bid", "" + can.get(Math.min(can.size() - 1, r.nextInt(8)))), now);
+                } else if (g.phase.equals("play") && r.nextBoolean()) {
+                    Map<String, Object> v = g.privateView(g.turn());
+                    List<?> can = (List<?>) v.get("legal"), names = (List<?>) v.get("nameSuit");
+                    assertFalse(can.isEmpty());
+                    g.act(g.turn(), move("move", "play", "card", "" + can.get(r.nextInt(can.size())),
+                            "suit", names.isEmpty() ? "" : "" + names.get(r.nextInt(names.size()))), now);
+                } else {
+                    g.autoPlay(now);
+                }
+            }
+            if (!g.winners.isEmpty()) won++;
+        }
+        assertEquals(3000, won);
+        assertTrue(misere > 20 && open > 5);
+    }
+
+    @Test
+    public void leaving500StopsItWithoutAWinner() {
+        Room room = new Room(null);
+        List<String> t = new ArrayList<>();
+        for (String n : new String[]{"A", "B", "C", "D"}) t.add(room.join(n, 0));
+        room.act(t.get(0), move("type", "start", "game", "fivehundred", "partner", "2"), 0);
+        assertTrue(room.view(null).contains("\"seats\":[{\"id\":1,\"team\":0"));
+        assertTrue(room.view(null).contains("{\"id\":2,\"team\":0"));
+        room.act(t.get(3), move("type", "leave"), 0);
+        assertTrue(room.view(t.get(0)).contains("\"abandoned\":true"));
+        assertFalse(room.view(null).contains("\"wins\":1"));
+    }
+
     // ---- The room ----
 
     @Test

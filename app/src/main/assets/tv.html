@@ -89,6 +89,29 @@
   .pile .under { left: 0; } .pile .top { right: 0; }
   .snapped { font-size: 13vh; font-weight: 700; line-height: 1; color: var(--brass); }
 
+  /* Blackjack */
+  .bjhands { display: flex; flex-wrap: wrap; justify-content: center; gap: .4vh .8vw; min-height: 5.2vw; align-items: flex-end; }
+  .bjhand { --w: 4vw; text-align: center; padding: .4vh .3vw 0; border-radius: .8vh; }
+  .bjhands.split .bjhand { --w: 3.1vw; }
+  .bjhand.now { background: var(--brass); color: var(--ink); }
+  .bjhand > div { display: flex; }
+  .bjhand .card + .card { margin-left: calc(var(--w) * -.5); }
+  .bjhand span { font-size: 2.6vh; font-weight: 700; line-height: 1.2; }
+
+  #table.many .bjhand { --w: 3.3vw; }
+  #table.many .bjhands.split .bjhand { --w: 2.5vw; }
+
+  /* 500: each card is played towards the middle from its player's side */
+  .trick { position: relative; width: 34vw; height: 42vh; --w: 6.2vw; }
+  .trick > div { position: absolute; transform: translate(-50%, -50%); }
+  .trick .took .card { box-shadow: 0 0 0 .5vh var(--brass); }
+  .openhand { display: flex; --w: 3.4vw; }
+  .openhand .card + .card { margin-left: calc(var(--w) * -.42); }
+  #ginfo .score { display: block; color: var(--chalk); margin-top: 1.8vh; font-size: 2.6vh; }
+  #ginfo .score b { display: block; font-size: 4.6vh; line-height: 1; color: var(--brass); }
+  #ginfo .bidline { display: block; color: var(--chalk); font-size: 2.8vh; margin-top: 2.4vh; }
+  #ginfo .bidline b { display: block; font-size: 5vh; line-height: 1.1; }
+
   .deal { animation: deal .3s ease-out; }
   @keyframes deal { from { transform: translateY(-8vh) rotate(-8deg); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .deal, .person { animation: none; } }
@@ -161,6 +184,7 @@ function backs(n, max) {
   for (var i = 0; i < Math.min(n, max); i++) out += card();
   return '<div class="cards back">' + out + '</div>';
 }
+var RESULTS = { blackjack: 'Blackjack!', win: 'Wins', push: 'Push', lose: 'Loses', bust: 'Bust' };
 function turnText(s) { return s.game.turn ? esc(nameOf(s, s.game.turn)) + "'s turn" : ''; }
 
 function potName(i, n) { return i === 0 ? 'Main pot' : n > 2 ? 'Side pot ' + i : 'Side pot'; }
@@ -250,6 +274,70 @@ var DRAW = {
         line: x.out ? 'Out' : x.count + (x.count === 1 ? ' card' : ' cards') };
     });
   }
+};
+
+DRAW.blackjack = function (s, g) {
+  var text = turnText(s), sub = '';
+  if (g.phase === 'bet') {
+    var wait = g.seats.filter(function (x) { return !x.bet && x.chips; }).map(function (x) { return esc(nameOf(s, x.id)); });
+    text = 'Place your bets';
+    sub = wait.length ? 'Waiting for ' + list(wait) : 'Out of chips? Buy back in on your phone';
+  } else if (g.phase === 'dealer') {
+    text = "Dealer's turn";
+  } else if (g.phase === 'done') {
+    text = g.dealerTotal > 21 ? 'Dealer busts' : 'Dealer has ' + g.dealerTotal;
+    sub = 'Tap Next round on a phone';
+  }
+  if (g.over) { text = winnersText(s) + ' the game'; sub = 'Choose what to play next on a phone'; }
+  var cards = g.dealer.length ? g.dealer.map(function (c) { return card(c); }).join('') : '<div class="slot"></div><div class="slot"></div>';
+  $('centre').innerHTML = '<div class="sub">Dealer' + (g.dealerTotal ? ' ' + g.dealerTotal : '') + '</div><div class="cards">' + cards + '</div>' + say(text, sub);
+  $('ginfo').innerHTML = 'Round ' + g.round + (g.rounds ? ' of ' + g.rounds : '') + '<br>Dealer stands on 17';
+  seats(s, function (x) {
+    var hands = x.hands.map(function (h) {
+      return '<div class="bjhand' + (h.now ? ' now' : '') + '"><div>' + h.cards.map(function (c) { return card(c); }).join('') + '</div><span>' +
+        (h.result ? RESULTS[h.result] + (h.result === 'win' || h.result === 'lose' || h.result === 'push' ? ' ' + h.total : '') : h.natural ? 'Blackjack!' : h.total) + '</span></div>';
+    }).join('');
+    var ended = g.phase === 'done' && x.hands.length;
+    return { above: '<div class="bjhands' + (x.hands.length > 1 ? ' split' : '') + '">' + hands + '</div>', line: num(x.chips),
+      quiet: !x.hands.length && g.phase !== 'bet',
+      below: '<div class="did' + (ended && x.won > 0 ? ' won' : '') + '">' + (ended ? (x.won ? signed(x.won) : 'Even') : x.bet ? 'Bet ' + num(x.bet) : '') + '</div>' };
+  });
+};
+
+DRAW.fivehundred = function (s, g) {
+  var teams = sides(s), text = turnText(s), sub = '', middle = '', by = g.contractor ? esc(nameOf(s, g.contractor)) : '';
+  var n = g.seats.length;
+  if (g.phase === 'bid') {
+    middle = '<div class="pot">' + (g.contract ? by + ' bids ' + bidText(g.contract) : 'Bidding') + '</div>';
+    sub = g.note || (g.contract ? 'Worth ' + g.value : '');
+  } else if (g.phase === 'kitty') {
+    middle = '<div class="pot">' + by + ' plays ' + bidText(g.contract) + '</div>';
+    text = by + ' picks up the kitty';
+    sub = 'and throws away three cards';
+  } else if (g.phase === 'done' && g.result) {
+    var side = byId(g.seats, g.contractor).team;
+    middle = '<div class="pot">' + bidText(g.contract).replace(/^./, function (c) { return c.toUpperCase(); }) + (g.result.made ? ' made' : ' failed') + '</div>';
+    text = teams.map(function (t, i) { return esc(t.name) + ' ' + (g.result.changes[i] ? signed(g.result.changes[i]) : '0'); }).join('<br>');
+    sub = esc(teams[side].name) + ' took ' + g.result.took + (g.result.took === 1 ? ' trick' : ' tricks') + (g.over ? '' : '. Tap Deal next hand on a phone');
+  } else {
+    middle = '<div class="trick">' + g.trick.map(function (t, i) {
+      var a = Math.PI / 2 + 2 * Math.PI * t.seat / n, won = g.trickWinner === g.seats[t.seat].id;
+      return '<div class="' + (won ? 'took' : '') + '" style="left:' + (50 + 31 * Math.cos(a)) + '%;top:' + (50 + 27 * Math.sin(a)) + '%"><div class="' +
+        (i === g.trick.length - 1 && !g.trickWinner ? 'deal' : '') + '">' + card(t.card) + '</div></div>';
+    }).join('') + '</div>';
+    text = '';
+  }
+  if (g.over) { text = g.abandoned ? esc(g.message) : esc(winnersText(s)) + ' the game'; sub = 'Choose what to play next on a phone'; }
+  $('centre').innerHTML = middle + say(text, sub);
+  $('ginfo').innerHTML = teams.map(function (t) { return '<span class="score">' + esc(t.name) + '<b>' + String(t.score).replace('-', '−') + '</b></span>'; }).join('') +
+    (g.contract && g.phase !== 'bid' ? '<span class="bidline">' + by + '<b>' + bidIcon(g.contract) + '</b>' +
+      (g.jokerSuit ? 'Joker is ' + SUIT_NAMES[g.jokerSuit] : g.led && g.trick.length && g.trick[0].card === 'XX' && !g.jokerSuit && /N$|MI|OM/.test(g.contract) ? 'Follow ' + SUIT_NAMES[g.led] : '') + '</span>' : '');
+  seats(s, function (x) {
+    var bidding = g.phase === 'bid';
+    return { above: x.cards ? '<div class="openhand">' + x.cards.map(function (c) { return card(c); }).join('') + '</div>' : x.out ? '' : backs(x.count, 10),
+      badge: x.dealer ? '<span class="dealer">D</span>' : '', quiet: x.out || bidding && x.bid === 'Pass',
+      line: bidding ? (x.bid === 'Pass' ? 'Pass' : x.bid ? bidIcon(x.bid) : '&nbsp;') : x.out ? 'Sitting out' : x.tricks + (x.tricks === 1 ? ' trick' : ' tricks') };
+  });
 };
 
 connect(function () { return ''; }, function (s) {

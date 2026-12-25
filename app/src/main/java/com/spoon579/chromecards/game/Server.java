@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.zip.CRC32;
 
 /**
  * The web server on the Chromecast. Phones and the TV screen load their page
@@ -48,6 +49,7 @@ public final class Server {
         socket.setReuseAddress(true);
         socket.bind(new InetSocketAddress(port));
         running = true;
+        room.setPages(fingerprint());
         pool.execute(this::accept);
         pool.execute(this::clock);
     }
@@ -60,6 +62,17 @@ public final class Server {
         }
         pool.shutdownNow();
         room.save();
+    }
+
+    private String fingerprint() {
+        CRC32 sum = new CRC32();
+        for (String name : new String[]{"phone.html", "common.js", "common.css"}) {
+            try {
+                sum.update(read(name));
+            } catch (IOException ignored) {
+            }
+        }
+        return Long.toHexString(sum.getValue());
     }
 
     private void accept() {
@@ -199,10 +212,9 @@ public final class Server {
             send(out, "404 Not Found", "text/plain", bytes("Not found"));
             return;
         }
-        ByteArrayOutputStream data = new ByteArrayOutputStream();
-        try (InputStream in = files.open(name)) {
-            byte[] buffer = new byte[8192];
-            for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) data.write(buffer, 0, n);
+        byte[] data;
+        try {
+            data = read(name);
         } catch (IOException e) {
             send(out, "404 Not Found", "text/plain", bytes("Not found"));
             return;
@@ -210,7 +222,16 @@ public final class Server {
         String type = name.endsWith(".html") ? "text/html; charset=utf-8"
                 : name.endsWith(".css") ? "text/css; charset=utf-8"
                 : name.endsWith(".js") ? "text/javascript; charset=utf-8" : "font/woff2";
-        send(out, "200 OK", type, data.toByteArray());
+        send(out, "200 OK", type, data);
+    }
+
+    private byte[] read(String name) throws IOException {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        try (InputStream in = files.open(name)) {
+            byte[] buffer = new byte[8192];
+            for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) data.write(buffer, 0, n);
+        }
+        return data.toByteArray();
     }
 
     private static void send(OutputStream out, String status, String type, byte[] body) throws IOException {

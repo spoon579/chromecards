@@ -29,6 +29,10 @@ button, input { font-variant-numeric: lining-nums !important; }
   background: repeating-linear-gradient(45deg, #9cc7d6 0 calc(var(--w) * .025), transparent 0 calc(var(--w) * .12)),
               repeating-linear-gradient(-45deg, #9cc7d6 0 calc(var(--w) * .025), transparent 0 calc(var(--w) * .12)); }
 
+svg.pip { width: .85em; height: .85em; fill: currentColor; vertical-align: -.08em; margin-left: .08em; }
+.card.joker b { font-size: calc(var(--w) * .3); left: 8%; top: 6%; letter-spacing: -.02em; }
+.card.joker .big { width: 64%; right: 18%; bottom: 14%; fill: #6b3fa0; }
+
 /* The cards that make a hand, and the ones that play no part in it */
 .card.core { box-shadow: 0 0 0 calc(var(--w) * .06) var(--brass), 0 calc(var(--w) * .03) calc(var(--w) * .12) rgba(20, 2, 8, .6); }
 .card.spare { filter: brightness(.5); }
