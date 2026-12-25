@@ -162,7 +162,10 @@ function turnText(s) { return s.game.turn ? esc(nameOf(s, s.game.turn)) + "'s tu
 var DRAW = {
   holdem: function (s, g, old) {
     var had = old && old.hand === g.hand ? old.board.length : 0, board = '';
-    for (var i = 0; i < 5; i++) board += g.board[i] ? card(g.board[i], i >= had ? 'deal' : '') : '<div class="slot"></div>';
+    var core = [], five = [];
+    g.seats.forEach(function (x) { if (x.best) { core = core.concat(x.core); five = five.concat(x.five); } });
+    var mark = function (c, core, five) { return !five.length ? '' : core.indexOf(c) >= 0 ? ' core' : five.indexOf(c) < 0 ? ' spare' : ''; };
+    for (var i = 0; i < 5; i++) board += g.board[i] ? card(g.board[i], (i >= had ? 'deal' : '') + mark(g.board[i], core, five)) : '<div class="slot"></div>';
     var text = '', sub = '';
     if (g.phase === 'done') {
       var won = g.seats.filter(function (x) { return x.won; });
@@ -180,7 +183,7 @@ var DRAW = {
       '<div class="cards">' + board + '</div>' + say(text, sub);
     $('ginfo').innerHTML = 'Hand ' + g.hand + '<br>Blinds ' + num(g.small) + ' and ' + num(g.big);
     seats(s, function (x) {
-      var cards = x.cards ? '<div class="cards open">' + x.cards.map(function (c) { return card(c); }).join('') + '</div>'
+      var cards = x.cards ? '<div class="cards open">' + x.cards.map(function (c) { return card(c, mark(c, x.core || [], x.five || [])); }).join('') + '</div>'
         : x.inHand && !x.folded ? backs(2, 2) : '<div class="cards"></div>';
       var did = x.won ? '+' + num(x.won) : x.did && x.inHand ? x.did + (x.bet && x.did !== 'Fold' && x.did !== 'Check' ? ' ' + num(x.bet) : '') : '';
       return { above: cards, badge: x.dealer ? '<span class="dealer">D</span>' : '',

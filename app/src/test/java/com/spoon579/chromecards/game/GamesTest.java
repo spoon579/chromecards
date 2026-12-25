@@ -123,6 +123,7 @@ public class GamesTest {
         assertEquals(1000, seat(g, a).chips);
         assertEquals(200, seat(g, b).chips);
         assertEquals(200, seat(g, a).won);
+        assertEquals("the uncalled part isn't counted as bet", 200, g.privateView(a).get("total"));
     }
 
     @Test
@@ -132,6 +133,7 @@ public class GamesTest {
         g.act(g.turn(), move("move", "fold"), 0);
         g.act(g.turn(), move("move", "fold"), 0);
         assertEquals("done", g.phase);
+        assertFalse(Json.write(g.publicView()).contains("\"core\""));
         assertFalse("winning without a call shows nothing", Json.write(g.publicView()).contains("\"cards\":["));
     }
 

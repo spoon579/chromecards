@@ -53,6 +53,35 @@ public class HandRankTest {
         assertEquals(rank("AH AS KD KC QH QD 2C").score, rank("AH AS KD KC QH 3D 2C").score);
     }
 
+    private static String core(String s) {
+        return String.join(" ", Cards.codes(HandRank.core(cards(s))));
+    }
+
+    @Test
+    public void picksOutTheCardsThatMakeTheHand() {
+        assertEquals("7S 7H", core("7S 2D 7H KC 9D 4S 3C"));
+        assertEquals("AH AS 9D 9C", core("AH AS 9D 9C 4H 4D 2C"));
+        assertEquals("4C 4D 4H 4S", core("4C 4D 4H 4S KC KD 2C"));
+        assertEquals("AH 2S 3D 4C 5H", core("AH KD 2S 3D 4C 5H KC"));
+        assertEquals("KD", core("KD 2S 9C 7H 4D"));
+        assertEquals("QH QS", core("QH QS"));
+        // A player's own cards come first, so they are preferred when equal.
+        assertEquals("[KS, AH, AS, KD, QC]", Cards.codes(HandRank.five(cards("KS 2D AH AS KD QC QH"))).toString());
+    }
+
+    @Test
+    public void bestFiveAlwaysScoresTheSameAsAllSeven() {
+        java.util.Random r = new java.util.Random(1);
+        for (int i = 0; i < 20000; i++) {
+            List<Integer> seven = Cards.shuffledDeck(r).subList(0, 7);
+            List<Integer> five = HandRank.five(seven);
+            assertEquals(5, five.size());
+            assertEquals(HandRank.of(seven).score, HandRank.of(five).score);
+            assertTrue(five.containsAll(HandRank.core(seven)));
+            assertEquals(HandRank.of(seven).score >> 20, HandRank.of(HandRank.core(seven)).score >> 20);
+        }
+    }
+
     /** Known counts for all 2,598,960 five-card hands. */
     @Test
     public void countsOfAllFiveCardHands() {

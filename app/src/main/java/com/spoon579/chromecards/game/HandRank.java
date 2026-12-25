@@ -1,5 +1,6 @@
 package com.spoon579.chromecards.game;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** The best five-card poker hand in up to seven cards. A higher score wins. */
@@ -73,6 +74,38 @@ final class HandRank {
         }
         int[] k = top(mask, 5, 0, 0);
         return new HandRank(0, Cards.name(k[0]) + " high", k);
+    }
+
+    /**
+     * The five cards that make the best hand, or all of them if there are fewer.
+     * Between equal choices, cards earlier in the list are used first.
+     */
+    static List<Integer> five(List<Integer> cards) {
+        if (cards.size() <= 5) return new ArrayList<>(cards);
+        long target = of(cards).score;
+        for (int set = 1; ; set++) {
+            // Counting in binary with card 0 as the lowest bit tries early cards first.
+            if (Integer.bitCount(set) != 5) continue;
+            List<Integer> pick = new ArrayList<>();
+            for (int i = 0; i < cards.size(); i++) if ((set & 1 << i) != 0) pick.add(cards.get(i));
+            if (of(pick).score == target) return pick;
+        }
+    }
+
+    /** The cards that give the hand its name: just the two for a pair, without the kickers. */
+    static List<Integer> core(List<Integer> cards) {
+        List<Integer> five = five(cards);
+        long category = of(cards).score >> 20;
+        if (category >= 4 && category != 7) return five;    // straights, flushes, full houses
+        List<Integer> out = new ArrayList<>();
+        int high = 0;
+        for (int c : five) high = Math.max(high, Cards.rank(c));
+        for (int c : five) {
+            int same = 0;
+            for (int o : five) if (Cards.rank(o) == Cards.rank(c)) same++;
+            if (category == 0 ? Cards.rank(c) == high : same > 1) out.add(c);
+        }
+        return out;
     }
 
     private static int straightTop(int mask) {

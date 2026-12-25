@@ -294,6 +294,7 @@ final class Holdem extends Game {
                 carried += size;            // only from someone who left mid-hand
             } else if (payers == 1 && can.size() == 1) {
                 can.get(0).chips += size;   // the part of a bet nobody could call
+                can.get(0).total -= size;
             } else {
                 potSizes.add(size);
                 potSeats.add(can);
@@ -344,10 +345,15 @@ final class Holdem extends Game {
         if (left.size() <= 1) finish(left);
     }
 
-    private HandRank best(Seat s) {
+    /** Their own two cards first, then the table's. */
+    private List<Integer> cards(Seat s) {
         List<Integer> all = new ArrayList<>(s.hole);
         all.addAll(board);
-        return HandRank.of(all);
+        return all;
+    }
+
+    private HandRank best(Seat s) {
+        return HandRank.of(cards(s));
     }
 
     // ---- Everything else ----
@@ -416,28 +422,43 @@ final class Holdem extends Game {
         boolean runout = phase.equals("pause") && allIn();
         List<Object> list = new ArrayList<>();
         int pot = 0;
+        long top = -1;
+        for (Seat s : seats) if (wonShowdown(s)) top = Math.max(top, best(s).score);
         for (int i = 0; i < seats.size(); i++) {
             Seat s = seats.get(i);
             pot += s.total;
             boolean open = s.inHand && !s.gone && (s.shown || runout && !s.folded);
             if (s.gone) continue;
-            list.add(Json.obj("id", s.id, "chips", s.chips, "bet", s.bet, "did", s.did,
+            Map<String, Object> v = Json.obj("id", s.id, "chips", s.chips, "bet", s.bet, "did", s.did,
                     "inHand", s.inHand, "folded", s.folded, "allIn", s.live() && s.chips == 0
                             && !phase.equals("done"),
                     "dealer", i == button, "won", s.won, "handName", s.handName,
-                    "cards", open ? Cards.codes(s.hole) : null));
+                    "cards", open ? Cards.codes(s.hole) : null);
+            if (wonShowdown(s)) {
+                v.put("core", Cards.codes(HandRank.core(cards(s))));
+                v.put("five", Cards.codes(HandRank.five(cards(s))));
+                v.put("best", best(s).score == top);    // not someone who only won a side pot
+            }
+            list.add(v);
         }
         return Json.obj("seats", list, "board", Cards.codes(board), "pot", pot, "phase", phase,
                 "hand", hand, "small", bigBlind / 2, "big", bigBlind);
+    }
+
+    private boolean wonShowdown(Seat s) {
+        return phase.equals("done") && !s.gone && s.won > 0 && !s.handName.isEmpty();
     }
 
     @Override
     Map<String, Object> privateView(int player) {
         Seat s = seat(player);
         Map<String, Object> v = Json.obj("cards", Cards.codes(s.hole), "chips", s.chips,
-                "folded", s.folded, "inHand", s.inHand, "shown", s.shown,
+                "folded", s.folded, "inHand", s.inHand, "shown", s.shown, "total", s.total,
                 "canRebuy", !over && s.chips == 0 && !s.live(), "rebuy", startChips);
-        if (s.inHand && !s.hole.isEmpty()) v.put("handName", best(s).name);
+        if (s.inHand && !s.hole.isEmpty()) {
+            v.put("handName", best(s).name);
+            v.put("core", Cards.codes(HandRank.core(cards(s))));
+        }
         if (turn() == player) {
             int most = s.bet + s.chips;
             v.put("owed", Math.min(toMatch - s.bet, s.chips));

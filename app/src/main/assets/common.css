@@ -29,6 +29,10 @@ button, input { font-variant-numeric: lining-nums !important; }
   background: repeating-linear-gradient(45deg, #9cc7d6 0 calc(var(--w) * .025), transparent 0 calc(var(--w) * .12)),
               repeating-linear-gradient(-45deg, #9cc7d6 0 calc(var(--w) * .025), transparent 0 calc(var(--w) * .12)); }
 
+/* The cards that make a hand, and the ones that play no part in it */
+.card.core { box-shadow: 0 0 0 calc(var(--w) * .06) var(--brass), 0 calc(var(--w) * .03) calc(var(--w) * .12) rgba(20, 2, 8, .6); }
+.card.spare { filter: brightness(.5); }
+
 /* Player colours */
 .c0 { --who: #f5bd41; } .c1 { --who: #8ed1e8; } .c2 { --who: #a5dc86; } .c3 { --who: #f59a6c; }
 .c4 { --who: #d3b2f2; } .c5 { --who: #f7f0e6; } .c6 { --who: #ff9fbb; } .c7 { --who: #5fd0b5; }
