@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChromeCards table</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  body { font-size: 3.2vh; }
+  h1 { margin: 0; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+
+  /* ---- Waiting for players ---- */
+  #lobby { position: absolute; inset: 0; background: var(--cloth); display: grid;
+           grid-template-columns: 1fr 38vw; }
+  #welcome { padding: 8vh 3vw 6vh 5vw; display: flex; flex-direction: column; min-width: 0; }
+  #welcome h1 { font-size: 12vh; }
+  #welcome p { margin: 2.5vh 0 0; font-size: 3.8vh; max-width: 24em; }
+  #people { flex: 1; display: flex; align-items: flex-end; align-content: flex-end; flex-wrap: wrap; gap: 2.5vh 1.4vw; }
+  .person { --w: 9.2vw; animation: deal .35s ease-out; }
+  .person.away { opacity: .45; }
+  .person b { font-size: calc(var(--w) * .62); }
+  .person i { position: absolute; left: 0; right: 0; bottom: 0; padding: .5vh .6vw .7vh; background: var(--who);
+              color: var(--ink); font-style: normal; font-weight: 700; font-size: 2.7vh; text-align: center; white-space: nowrap; }
+  .person i.long { font-size: 2.1vh; padding: .9vh .2vw 1vh; }
+  .person u { position: absolute; right: 8%; top: 42%; text-decoration: none; font-size: 2.6vh; text-align: right; line-height: 1.1; }
+  #join { background: var(--rail); display: flex; flex-direction: column; align-items: center;
+          justify-content: center; text-align: center; gap: 3vh; }
+  #join .qr { width: 26vw; height: 26vw; }
+  .qr { background: #fff; padding: .6vw; border-radius: .6vw; }
+  .qr svg { display: block; width: 100%; height: 100%; }
+  #join strong { font-size: 3.8vh; }
+  .url { font-weight: 700; color: var(--brass); }
+
+  /* ---- Playing ---- */
+  #play { position: absolute; inset: 0; }
+  #table { position: absolute; left: 0; top: 0; width: 86vw; height: 100vh; }
+  #cloth { position: absolute; left: 7vw; right: 7vw; top: 10vh; bottom: 10vh; border-radius: 40vh;
+           background: var(--cloth); border: 1.4vh solid var(--cloth-deep); }
+  #centre { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 46vw;
+            display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1.8vh; }
+  #centre .cards { display: flex; gap: .7vw; --w: 7.4vw; min-height: calc(var(--w) * 1.42); align-items: center; }
+  #centre .say { font-size: 4vh; font-weight: 700; line-height: 1.15; }
+  #centre .sub { font-size: 3vh; color: var(--chalk); }
+  #centre .pot { font-size: 4.4vh; font-weight: 700; color: var(--brass); }
+  .slot { flex: none; width: var(--w); height: calc(var(--w) * 1.42); border-radius: calc(var(--w) * .09);
+          border: .3vh dashed rgba(251, 233, 228, .28); }
+
+  .seat { position: absolute; transform: translate(-50%, -50%); width: 17vw; display: flex; flex-direction: column;
+          align-items: center; gap: .6vh; }
+  .plate { width: 100%; border-radius: 1vh; background: var(--rail); border: .5vh solid var(--cloth-deep);
+           text-align: center; overflow: hidden; line-height: 1.15; }
+  .plate .nm { background: var(--who); color: var(--ink); font-weight: 700; font-size: 3.2vh; padding: .3vh .4vw; white-space: nowrap; }
+  .plate .ln { padding: .4vh .4vw; font-size: 3vh; min-height: 4.2vh; white-space: nowrap; }
+  .seat.turn .plate { border-color: var(--brass); box-shadow: 0 0 0 .5vh var(--brass); }
+  .seat.quiet { opacity: .5; }
+  .seat .cards { display: flex; --w: 3.6vw; height: 5.2vw; }
+  .seat .cards.open { --w: 4.6vw; height: 6.6vw; gap: .3vw; }
+  .seat .cards.back .card + .card { margin-left: calc(var(--w) * -.62); }
+  .did { font-size: 2.7vh; font-weight: 700; min-height: 3.6vh; white-space: nowrap; }
+  .did.won { color: var(--brass); }
+  .dealer { display: inline-block; background: var(--card); color: var(--ink); border-radius: 50%; width: 3vh; height: 3vh;
+            line-height: 3vh; font-size: 2.2vh; margin-left: .4vw; vertical-align: .2vh; }
+  .books { display: flex; gap: .3vw; flex-wrap: wrap; justify-content: center; min-height: 4vh; }
+  .books span { background: var(--card); color: var(--ink); border-radius: .4vh; font-weight: 700; font-size: 2.6vh;
+                min-width: 2.2vw; padding: 0 .3vw; text-align: center; }
+  #table.many .seat { width: 13.5vw; }
+  #table.many .plate .nm, #table.many .plate .ln { font-size: 2.7vh; }
+  #table.many .plate .ln { min-height: 3.6vh; }
+  #table.many .cards { --w: 3vw; height: 4.3vw; }
+  #table.many .seat .cards.open { --w: 3.4vw; height: 4.9vw; }
+  #table.many #centre .cards { --w: 6.2vw; height: auto; }
+  #table.many #centre { width: 40vw; }
+
+  #side { position: absolute; right: 0; top: 0; width: 14vw; height: 100vh; padding: 4vh 1vw; text-align: center;
+          display: flex; flex-direction: column; justify-content: space-between; }
+  #side h1 { font-size: 4vh; line-height: 1.05; }
+  #side p { margin: 1.4vh 0 0; font-size: 2.7vh; line-height: 1.2; color: var(--dim); }
+  #side .qr { width: 11vw; height: 11vw; margin: 0 auto 1vh; }
+  #side small { font-size: 2.4vh; color: var(--dim); display: block; line-height: 1.2; }
+
+  /* Snap: newest card on the right, everything before it on the left */
+  .pile { position: relative; --w: 13vw; width: 25vw; height: calc(var(--w) * 1.42 + 1vh); }
+  .pile > div { position: absolute; top: .5vh; }
+  .pile .under { left: 0; } .pile .top { right: 0; }
+  .snapped { font-size: 13vh; font-weight: 700; line-height: 1; color: var(--brass); }
+
+  .deal { animation: deal .3s ease-out; }
+  @keyframes deal { from { transform: translateY(-8vh) rotate(-8deg); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .deal, .person { animation: none; } }
+</style>
+</head>
+<body>
+<div id="lobby" hidden>
+  <div id="welcome"><h1>ChromeCards</h1><p id="hint"></p><div id="people"></div></div>
+  <div id="join"><div class="qr"></div><strong>Scan to join the table</strong>
+    <div>or open<br><span class="url"></span></div></div>
+</div>
+<div id="play" hidden>
+  <div id="table"><div id="cloth"></div><div id="centre"></div><div id="seats"></div></div>
+  <div id="side"><div><h1 id="gname"></h1><p id="ginfo"></p></div>
+    <div><div class="qr"></div><small>Scan to join or get back in</small></div></div>
+</div>
+
+<script src="qrcode.js"></script>
+<script src="common.js"></script>
+<script>
+'use strict';
+function $(id) { return document.getElementById(id); }
+var shownUrl = null, prev = null;
+
+function drawQr(url) {
+  if (url === shownUrl) return;
+  shownUrl = url;
+  var svg = '';
+  if (url) {
+    var q = qrcode(0, 'M');
+    q.addData(url);
+    q.make();
+    svg = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+  }
+  document.querySelectorAll('.qr').forEach(function (el) { el.innerHTML = svg; el.hidden = !url; });
+  document.querySelector('.url').textContent = url ? url.replace('http://', '') : '';
+}
+
+function lobby(s) {
+  var here = s.players.filter(function (p) { return p.online; }).length;
+  $('hint').textContent = !s.url ? 'Connect the Chromecast to Wi-Fi so phones can join.'
+    : here === 0 ? 'Grab your phone and take a seat. You need to be on the same Wi-Fi.'
+    : here === 1 ? 'One more player and you can start.' : 'Pick a game on any phone when everyone is in.';
+  $('people').innerHTML = s.players.map(function (p) {
+    return '<div class="card person c' + p.colour + (p.online ? '' : ' away') + '"><b>' + esc(p.name[0].toUpperCase()) +
+      '</b>' + (p.wins ? '<u>' + p.wins + (p.wins === 1 ? ' win' : ' wins') + '</u>' : '') + '<i' + (p.name.length > 9 ? ' class="long"' : '') + '>' + esc(p.name) + '</i></div>';
+  }).join('');
+}
+
+/** Seats go clockwise around the table, the first at the bottom. */
+function place(i, n) {
+  var a = Math.PI / 2 + 2 * Math.PI * i / n;
+  return 'left:' + (43 + 33.5 * Math.cos(a)) + 'vw;top:' + (50 + (n > 6 ? 38 : 35) * Math.sin(a)) + 'vh';
+}
+function seats(s, draw) {
+  var all = s.game.seats, n = all.length;
+  $('table').className = n > 6 ? 'many' : '';
+  $('seats').innerHTML = all.map(function (seat, i) {
+    var p = byId(s.players, seat.id) || { name: 'Left', colour: 9, online: true }, d = draw(seat);
+    return '<div class="seat c' + p.colour + (s.game.turn === seat.id ? ' turn' : '') + (d.quiet ? ' quiet' : '') +
+      '" style="' + place(i, n) + '">' + (d.above || '') + '<div class="plate"><div class="nm">' + esc(p.name) + (d.badge || '') +
+      '</div><div class="ln">' + (p.online ? d.line : 'Away') + '</div></div>' + (d.below || '') + '</div>';
+  }).join('');
+}
+function say(text, sub) {
+  return (text ? '<div class="say">' + text + '</div>' : '') + (sub ? '<div class="sub">' + sub + '</div>' : '');
+}
+function backs(n, max) {
+  var out = '';
+  for (var i = 0; i < Math.min(n, max); i++) out += card();
+  return '<div class="cards back">' + out + '</div>';
+}
+function turnText(s) { return s.game.turn ? esc(nameOf(s, s.game.turn)) + "'s turn" : ''; }
+
+var DRAW = {
+  holdem: function (s, g, old) {
+    var had = old && old.hand === g.hand ? old.board.length : 0, board = '';
+    for (var i = 0; i < 5; i++) board += g.board[i] ? card(g.board[i], i >= had ? 'deal' : '') : '<div class="slot"></div>';
+    var text = '', sub = '';
+    if (g.phase === 'done') {
+      var won = g.seats.filter(function (x) { return x.won; });
+      var split = won.length > 1 && won.every(function (x) { return x.handName === won[0].handName && Math.abs(x.won - won[0].won) < 2; });
+      text = split ? esc(list(won.map(function (x) { return nameOf(s, x.id); }))) + ' split the pot with ' + won[0].handName
+        : won.map(function (x) {
+        return esc(nameOf(s, x.id)) + ' wins ' + num(x.won) + (x.handName ? ' with ' + x.handName : '');
+      }).join('<br>');
+      if (!g.over) sub = 'Tap Deal next hand on a phone';
+    } else {
+      text = turnText(s);
+    }
+    if (g.over) { text = winnersText(s) + ' the game'; sub = 'Choose what to play next on a phone'; }
+    $('centre').innerHTML = (g.phase === 'done' ? '' : '<div class="pot">Pot ' + num(g.pot) + '</div>') +
+      '<div class="cards">' + board + '</div>' + say(text, sub);
+    $('ginfo').innerHTML = 'Hand ' + g.hand + '<br>Blinds ' + num(g.small) + ' and ' + num(g.big);
+    seats(s, function (x) {
+      var cards = x.cards ? '<div class="cards open">' + x.cards.map(function (c) { return card(c); }).join('') + '</div>'
+        : x.inHand && !x.folded ? backs(2, 2) : '<div class="cards"></div>';
+      var did = x.won ? '+' + num(x.won) : x.did && x.inHand ? x.did + (x.bet && x.did !== 'Fold' && x.did !== 'Check' ? ' ' + num(x.bet) : '') : '';
+      return { above: cards, badge: x.dealer ? '<span class="dealer">D</span>' : '',
+        line: !x.chips && !x.inHand ? 'Out of chips' : num(x.chips),
+        below: '<div class="did' + (x.won ? ' won' : '') + '">' + did + '</div>',
+        quiet: x.inHand ? x.folded : true };
+    });
+  },
+
+  gofish: function (s, g) {
+    var l = g.last, text = turnText(s), sub = '';
+    if (l) {
+      var from = esc(nameOf(s, l.from)), to = esc(nameOf(s, l.to));
+      var ask = from + ' asked ' + to + ' for ' + plural(l.rank);
+      if (g.phase === 'asking') { text = to + ', got any ' + plural(l.rank) + '?'; sub = from + ' is asking'; }
+      else sub = l.result === 'got' ? ask + ' and got ' + l.got
+        : l.result === 'lucky' ? ask + '. Go fish! ' + from + ' pulled ' + one(l.rank) + ' from the pond'
+        : ask + '. Go fish!';
+    }
+    if (g.over) { text = winnersText(s) + ' the game'; sub = 'Choose what to play next on a phone'; }
+    $('centre').innerHTML = '<div class="cards">' + (g.pond ? card() : '<div class="slot"></div>') + '</div>' +
+      '<div class="sub">' + (g.pond ? g.pond + ' in the pond' : 'The pond is empty') + '</div>' + say(text, sub);
+    $('ginfo').textContent = 'Collect all four of a rank to make a book';
+    seats(s, function (x) {
+      return { above: backs(x.count, 8), line: x.count + (x.count === 1 ? ' card' : ' cards'),
+        below: '<div class="books">' + x.books.map(function (r) { return '<span>' + shortRank(r) + '</span>'; }).join('') + '</div>' };
+    });
+  },
+
+  snap: function (s, g, old) {
+    // The last two cards sit side by side, so a pair is easy to spot.
+    var tilt = [-3, 2, -1, 3, -2, 1], n = g.middle.length, first = g.played - n;
+    var pile = g.middle.map(function (c, i) {
+      var top = i === n - 1;
+      return '<div class="' + (top ? 'top' : 'under') + (top && (!old || old.played < g.played) ? ' deal' : '') + '"><div style="transform:rotate(' +
+        tilt[(first + i) % 6] + 'deg)">' + card(c) + '</div></div>';
+    }).join('');
+    var e = g.event, text = turnText(s), sub = g.middleCount ? g.middleCount + ' in the pile' : '';
+    if (e && e.kind === 'wrong') text = 'Not a match! ' + esc(nameOf(s, e.who)) + ' loses a card';
+    if (e && e.kind === 'out') text = esc(nameOf(s, e.who)) + ' is out';
+    if (e && e.kind === 'redeal' && !g.played) text = 'Nobody snapped, so the cards are dealt again';
+    if (g.phase === 'stuck') text = 'Last card. Anyone?';
+    if (e && e.kind === 'won' && (g.phase === 'won' || g.over)) {
+      pile = '';
+      text = esc(nameOf(s, e.who)) + ' takes ' + e.cards + ' cards';
+    }
+    var big = e && e.kind === 'won' && g.phase === 'won' && !g.over;
+    if (g.over) { text = winnersText(s) + ' the game'; sub = 'Choose what to play next on a phone'; }
+    $('centre').innerHTML = (big ? '<div class="snapped">Snap!</div>' : '<div class="pile">' + pile + '</div>') + say(text, sub);
+    $('ginfo').textContent = 'Hit Snap when the top two cards match';
+    seats(s, function (x) {
+      return { above: backs(Math.ceil(x.count / 6), 9), quiet: x.out,
+        line: x.out ? 'Out' : x.count + (x.count === 1 ? ' card' : ' cards') };
+    });
+  }
+};
+
+connect(function () { return ''; }, function (s) {
+  drawQr(s.url);
+  $('lobby').hidden = !!s.game;
+  $('play').hidden = !s.game;
+  if (s.game) {
+    $('gname').textContent = GAMES[s.game.key];
+    DRAW[s.game.key](s, s.game, prev && prev.key === s.game.key ? prev : null);
+  } else {
+    lobby(s);
+  }
+  prev = s.game;
+});
+</script>
+</body>
+</html>
